@@ -1,0 +1,9 @@
+/bin/
+/dist/
+/monis-coordinator
+*.out
+*.prof
+*.test
+*.tmp-*
+*.lock
+.DS_Store

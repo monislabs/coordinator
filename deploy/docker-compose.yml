@@ -1,0 +1,26 @@
+services:
+  coordinator:
+    image: monis-coordinator:local
+    build:
+      context: ..
+      dockerfile: Dockerfile
+    container_name: monis-coordinator
+    restart: unless-stopped
+    user: "65532:65532"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${MONIS_PORT:-8443}:8443/tcp"
+      - "${MONIS_STUN_PORT:-3478}:3478/udp"
+    environment:
+      MONIS_STATE_DIR: /var/lib/monis-coordinator
+      MONIS_LISTEN: "0.0.0.0:8443"
+      MONIS_STUN_LISTEN: "0.0.0.0:3478"
+    volumes:
+      - monis-coordinator-data:/var/lib/monis-coordinator
+
+volumes:
+  monis-coordinator-data:
