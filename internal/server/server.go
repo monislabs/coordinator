@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -152,6 +153,7 @@ func New(c config.Config, opts Options) (*Server, error) {
 	}
 	for _, d := range c.Devices {
 		d.PublicKey = append([]byte(nil), d.PublicKey...)
+		d.PQCPublicKey = append([]byte(nil), d.PQCPublicKey...)
 		s.allowed[d.ID()] = d
 	}
 	return s, nil
@@ -417,6 +419,7 @@ func (s *Server) applyConfigLocked(cfg config.Config) {
 	nextAllowed := make(map[string]auth.Device, len(s.cfg.Devices))
 	for _, d := range s.cfg.Devices {
 		d.PublicKey = append([]byte(nil), d.PublicKey...)
+		d.PQCPublicKey = append([]byte(nil), d.PQCPublicKey...)
 		nextAllowed[d.ID()] = d
 	}
 	s.allowed = nextAllowed
@@ -426,7 +429,8 @@ func (s *Server) applyConfigLocked(cfg config.Config) {
 			continue
 		}
 		d, ok := s.allowed[peerItem.id]
-		if !ok || d.Role != peerItem.device.Role || !bytes.Equal(d.PublicKey, peerItem.device.PublicKey) {
+		pqcMismatch := len(d.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(d.PQCPublicKey, peerItem.device.PQCPublicKey) != 1
+		if !ok || d.Role != peerItem.device.Role || !bytes.Equal(d.PublicKey, peerItem.device.PublicKey) || pqcMismatch {
 			peerItem.cancel()
 			if s.online[peerItem.id] == peerItem {
 				delete(s.online, peerItem.id)
@@ -459,11 +463,16 @@ func (s *Server) register(p *peer, reg *protocol.Registration, challenge protoco
 	if reg == nil || s.closed || now.Unix() >= challenge.ExpiresAt {
 		return false
 	}
+	hasNoPQC := len(reg.PQCPublicKey) == 0 && len(reg.PQCSignature) == 0
+	hasFullPQC := len(reg.PQCPublicKey) == protocol.MLDSA65PublicKeySize && len(reg.PQCSignature) == protocol.MLDSA65SignatureSize
+	if !hasNoPQC && !hasFullPQC {
+		return false
+	}
 	if err := s.reloadConfigFromDiskLocked(); err != nil {
 		return false
 	}
 	d, ok := s.allowed[reg.DeviceID]
-	if !ok || !auth.VerifyRegistration(challenge, d, reg.Signature, now) {
+	if !ok {
 		return false
 	}
 	if len(reg.PublicKey) > 0 && !bytes.Equal(reg.PublicKey, d.PublicKey) {
@@ -471,6 +480,27 @@ func (s *Server) register(p *peer, reg *protocol.Registration, challenge protoco
 	}
 	if reg.Role != 0 && reg.Role != d.Role {
 		return false
+	}
+	if len(d.PQCPublicKey) > 0 || hasFullPQC {
+		if !hasFullPQC {
+			return false
+		}
+		if len(d.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(d.PQCPublicKey, reg.PQCPublicKey) != 1 {
+			return false
+		}
+		dForSig := d
+		dForSig.PQCPublicKey = append([]byte(nil), reg.PQCPublicKey...)
+		if !auth.VerifyHybridRegistration(challenge, dForSig, reg.Signature, reg.PQCSignature, now) {
+			return false
+		}
+		if len(d.PQCPublicKey) == 0 {
+			d.PQCPublicKey = dForSig.PQCPublicKey
+			s.pinDevicePQCPublicKeyBestEffortLocked(reg.DeviceID, d.PQCPublicKey)
+		}
+	} else {
+		if !auth.VerifyRegistration(challenge, d, reg.Signature, now) {
+			return false
+		}
 	}
 
 	p.id = reg.DeviceID
@@ -502,6 +532,49 @@ func (s *Server) register(p *peer, reg *protocol.Registration, challenge protoco
 	}
 	s.online[p.id] = p
 	return true
+}
+
+func (s *Server) pinDevicePQCPublicKeyBestEffortLocked(deviceID string, pqcPub []byte) {
+	cloned := append([]byte(nil), pqcPub...)
+	if d, exists := s.allowed[deviceID]; exists && len(d.PQCPublicKey) == 0 {
+		d.PQCPublicKey = cloned
+		s.allowed[deviceID] = d
+	}
+	updatedMem := false
+	for i := range s.cfg.Devices {
+		if s.cfg.Devices[i].ID() == deviceID && len(s.cfg.Devices[i].PQCPublicKey) == 0 {
+			s.cfg.Devices[i].PQCPublicKey = append([]byte(nil), cloned...)
+			updatedMem = true
+			break
+		}
+	}
+	if !updatedMem {
+		return
+	}
+	if s.opts.PersistConfig != nil {
+		_ = s.opts.PersistConfig(s.cfg.Clone())
+		return
+	}
+	if strings.TrimSpace(s.opts.ConfigPath) != "" {
+		_ = config.WithConfigFileLock(s.opts.ConfigPath, func() error {
+			diskCfg, err := config.LoadConfigFile(s.opts.ConfigPath)
+			if err != nil || !s.cfg.SameStaticServiceConfig(diskCfg) {
+				return err
+			}
+			changed := false
+			for i := range diskCfg.Devices {
+				if diskCfg.Devices[i].ID() == deviceID && len(diskCfg.Devices[i].PQCPublicKey) == 0 {
+					diskCfg.Devices[i].PQCPublicKey = append([]byte(nil), cloned...)
+					changed = true
+					break
+				}
+			}
+			if !changed {
+				return nil
+			}
+			return config.WriteConfigAtomic(s.opts.ConfigPath, diskCfg)
+		})
+	}
 }
 
 func (s *Server) hasSessionForPeerLocked(target *peer) bool {
@@ -614,8 +687,9 @@ func (s *Server) redeemEnrollment(req *protocol.EnrollmentRedemption, challenge 
 		}
 
 		candidateDevice := auth.Device{
-			PublicKey: append([]byte(nil), req.PublicKey...),
-			Role:      req.Role,
+			PublicKey:    append([]byte(nil), req.PublicKey...),
+			PQCPublicKey: append([]byte(nil), req.PQCPublicKey...),
+			Role:         req.Role,
 		}
 		deviceID := candidateDevice.ID()
 
@@ -627,6 +701,10 @@ func (s *Server) redeemEnrollment(req *protocol.EnrollmentRedemption, challenge 
 			stillAdmitted := false
 			for _, existing := range workingCfg.Devices {
 				if existing.ID() == deviceID && existing.Role == req.Role && bytes.Equal(existing.PublicKey, req.PublicKey) {
+					if len(existing.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(existing.PQCPublicKey, req.PQCPublicKey) != 1 {
+						rejectCode = "invalid_enrollment_signature"
+						return nil
+					}
 					stillAdmitted = true
 					break
 				}
@@ -643,11 +721,19 @@ func (s *Server) redeemEnrollment(req *protocol.EnrollmentRedemption, challenge 
 		}
 
 		alreadyInDevices := false
-		for _, existing := range workingCfg.Devices {
+		for i := range workingCfg.Devices {
+			existing := &workingCfg.Devices[i]
 			if existing.ID() == deviceID {
 				if existing.Role != req.Role || !bytes.Equal(existing.PublicKey, req.PublicKey) {
 					rejectCode = "role_conflict"
 					return nil
+				}
+				if len(existing.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(existing.PQCPublicKey, req.PQCPublicKey) != 1 {
+					rejectCode = "invalid_enrollment_signature"
+					return nil
+				}
+				if len(existing.PQCPublicKey) == 0 && len(req.PQCPublicKey) == protocol.MLDSA65PublicKeySize {
+					existing.PQCPublicKey = append([]byte(nil), req.PQCPublicKey...)
 				}
 				alreadyInDevices = true
 				break
@@ -805,6 +891,23 @@ func (s *Server) issueHostEnrollmentInvitationLocked(
 		if !ed25519.Verify(admittedHost.PublicKey, sigInput, req.Signature) {
 			rejectCode = "invalid_host_invite_signature"
 			return nil
+		}
+		if len(admittedHost.PQCPublicKey) > 0 || len(req.PQCPublicKey) > 0 || len(req.PQCSignature) > 0 {
+			if len(req.PQCPublicKey) != protocol.MLDSA65PublicKeySize || len(req.PQCSignature) != protocol.MLDSA65SignatureSize {
+				rejectCode = "invalid_host_invite_signature"
+				return nil
+			}
+			if len(admittedHost.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(admittedHost.PQCPublicKey, req.PQCPublicKey) != 1 {
+				rejectCode = "invalid_host_invite_signature"
+				return nil
+			}
+			if !protocol.VerifyMLDSA65(req.PQCPublicKey, sigInput, req.PQCSignature) {
+				rejectCode = "invalid_host_invite_signature"
+				return nil
+			}
+			if len(admittedHost.PQCPublicKey) == 0 {
+				admittedHost.PQCPublicKey = append([]byte(nil), req.PQCPublicKey...)
+			}
 		}
 
 		maxExpiresAt := nowUnix + uint64(protocol.MaxInvitationLifetime/time.Second)
@@ -1178,7 +1281,9 @@ func (s *Server) openLocked(p *peer, cmd protocol.Command) string {
 
 	e := *cmd.Envelope
 	if e.Kind != 1 || !bytes.Equal(e.ClientPublicKey, p.device.PublicKey) ||
-		!bytes.Equal(e.HostPublicKey, host.device.PublicKey) || e.VerifyForServer(true) != nil {
+		!bytes.Equal(e.HostPublicKey, host.device.PublicKey) ||
+		(len(p.device.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(e.SenderPQCPublicKey, p.device.PQCPublicKey) != 1) ||
+		e.VerifyForServer(true) != nil {
 		return "invalid_envelope"
 	}
 
@@ -1256,6 +1361,7 @@ func (r *session) matches(e protocol.Envelope) bool {
 
 func (s *Server) relayLocked(p *peer, r *session, e protocol.Envelope) string {
 	if !bytes.Equal(e.SenderPublicKey, p.device.PublicKey) || e.Role != p.device.Role ||
+		(len(p.device.PQCPublicKey) > 0 && subtle.ConstantTimeCompare(e.SenderPQCPublicKey, p.device.PQCPublicKey) != 1) ||
 		e.VerifyForServer(true) != nil || !r.matches(e) {
 		return "invalid_envelope"
 	}
@@ -1282,7 +1388,8 @@ func (s *Server) relayLocked(p *peer, r *session, e protocol.Envelope) string {
 			return "unexpected_role"
 		}
 	case 3:
-		if p != r.client || !bytes.Equal(e.EphemeralPublicKey, r.hello.EphemeralPublicKey) || e.DeviceName != r.hello.DeviceName {
+		if p != r.client || !bytes.Equal(e.EphemeralPublicKey, r.hello.EphemeralPublicKey) ||
+			!bytes.Equal(e.PQKEMPayload, r.hello.PQKEMPayload) || e.DeviceName != r.hello.DeviceName {
 			return "invalid_proof"
 		}
 	case 6:

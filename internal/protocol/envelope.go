@@ -8,7 +8,41 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa65"
 )
+
+const (
+	// MLDSA65PublicKeySize is the NIST FIPS 204 ML-DSA-65 public key byte length (1,952 bytes).
+	MLDSA65PublicKeySize = mldsa65.PublicKeySize
+	// MLDSA65SignatureSize is the NIST FIPS 204 ML-DSA-65 signature byte length (3,309 bytes).
+	MLDSA65SignatureSize = mldsa65.SignatureSize
+	// MLKEM768EncapsulationKeySize is the NIST FIPS 203 ML-KEM-768 encapsulation key byte length (1,184 bytes).
+	MLKEM768EncapsulationKeySize = 1184
+	// MLKEM768CiphertextSize is the NIST FIPS 203 ML-KEM-768 ciphertext byte length (1,088 bytes).
+	MLKEM768CiphertextSize = 1088
+)
+
+// ValidMLDSA65PublicKey reports whether pubBytes decodes as a valid 1,952-byte ML-DSA-65 public key.
+func ValidMLDSA65PublicKey(pubBytes []byte) bool {
+	if len(pubBytes) != MLDSA65PublicKeySize {
+		return false
+	}
+	var pub mldsa65.PublicKey
+	return pub.UnmarshalBinary(pubBytes) == nil
+}
+
+// VerifyMLDSA65 verifies a 3,309-byte pure ML-DSA-65 signature (empty context) over msg.
+func VerifyMLDSA65(pubBytes, msg, sig []byte) bool {
+	if len(pubBytes) != MLDSA65PublicKeySize || len(sig) != MLDSA65SignatureSize {
+		return false
+	}
+	var pub mldsa65.PublicKey
+	if err := pub.UnmarshalBinary(pubBytes); err != nil {
+		return false
+	}
+	return mldsa65.Verify(&pub, msg, nil, sig)
+}
 
 // Envelope maps DCWire_Envelope onto JSON with identical Ed25519-signed canonical fields.
 // Both Mode 1 (first-time pairing invitation with 6-digit human approval, kinds 1..8) and
@@ -39,6 +73,9 @@ type Envelope struct {
 	AuthenticationCode []byte `json:"authentication_code"`
 	Signature          []byte `json:"signature"`
 	ApprovalNonce      []byte `json:"approval_nonce"`
+	SenderPQCPublicKey []byte `json:"sender_pqc_public_key,omitempty"`
+	PQKEMPayload       []byte `json:"pq_kem_payload,omitempty"`
+	PQCSignature       []byte `json:"pqc_signature,omitempty"`
 }
 
 // SigningInput returns the canonical U64BE-framed byte sequence signed by SenderPublicKey.
@@ -71,6 +108,10 @@ func (e Envelope) SigningInput() []byte {
 		b.Number(0)
 	}
 	b.Blob(e.ApprovalNonce)
+	if len(e.SenderPQCPublicKey) > 0 || len(e.PQKEMPayload) > 0 {
+		b.Blob(e.SenderPQCPublicKey)
+		b.Blob(e.PQKEMPayload)
+	}
 	b.Blob(e.AuthenticationCode)
 	return b
 }
@@ -99,6 +140,31 @@ func (e Envelope) VerifyForServer(allowInvitationMode bool) error {
 		len(e.SenderPublicKey) != 32 || len(e.HostPublicKey) != 32 || len(e.ClientPublicKey) != 32 ||
 		len(e.ClientNonce) != 32 || len(e.AuthenticationCode) != 32 || len(e.Signature) != 64 {
 		return errors.New("invalid envelope")
+	}
+	hasNoPQC := len(e.SenderPQCPublicKey) == 0 && len(e.PQCSignature) == 0
+	hasFullPQC := len(e.SenderPQCPublicKey) == MLDSA65PublicKeySize && len(e.PQCSignature) == MLDSA65SignatureSize
+	if !hasNoPQC && !hasFullPQC {
+		return errors.New("invalid pqc envelope fields")
+	}
+	switch e.Kind {
+	case 1, 3:
+		if len(e.PQKEMPayload) != 0 && len(e.PQKEMPayload) != MLKEM768EncapsulationKeySize {
+			return errors.New("invalid pq kem encapsulation key")
+		}
+		if hasFullPQC && len(e.PQKEMPayload) != MLKEM768EncapsulationKeySize {
+			return errors.New("missing pq kem encapsulation key")
+		}
+	case 2:
+		if len(e.PQKEMPayload) != 0 && len(e.PQKEMPayload) != MLKEM768CiphertextSize {
+			return errors.New("invalid pq kem ciphertext")
+		}
+		if hasFullPQC && len(e.PQKEMPayload) != MLKEM768CiphertextSize {
+			return errors.New("missing pq kem ciphertext")
+		}
+	default:
+		if len(e.PQKEMPayload) != 0 {
+			return errors.New("unexpected pq kem payload")
+		}
 	}
 	switch e.Mode {
 	case 2:
@@ -167,8 +233,12 @@ func (e Envelope) VerifyForServer(allowInvitationMode bool) error {
 			return errors.New("invalid signal")
 		}
 	}
-	if !ed25519.Verify(e.SenderPublicKey, e.SigningInput(), e.Signature) {
+	sigInput := e.SigningInput()
+	if !ed25519.Verify(e.SenderPublicKey, sigInput, e.Signature) {
 		return errors.New("invalid signature")
+	}
+	if hasFullPQC && !VerifyMLDSA65(e.SenderPQCPublicKey, sigInput, e.PQCSignature) {
+		return errors.New("invalid pqc signature")
 	}
 	return nil
 }

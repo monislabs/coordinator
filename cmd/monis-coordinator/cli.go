@@ -107,7 +107,7 @@ Commands:
   quickstart      Initialize TLS PKI + config.json and print ready-to-paste connection codes
   serve           Run the TLS 1.2/1.3 WebSocket coordinator and UDP RFC 5389 STUN responder
   invite          Mint, list, or revoke single-use device enrollment invitations
-  allowlist       List, add, or remove Ed25519 devices in the closed allowlist
+  allowlist       List, add, or remove hybrid ML-DSA-65 + Ed25519 devices in the closed allowlist
   validate        Validate configuration, persistence lock, and TLS certificate chain
   export-profile  Export the public ConnectionServiceProfile JSON (no secrets)
   healthcheck     Probe /healthz (used by container healthchecks)
@@ -835,18 +835,28 @@ func runAllowlistList(args []string, stdout, stderr io.Writer, getenv func(strin
 		return err
 	}
 	type item struct {
-		DeviceID  string `json:"device_id"`
-		Role      uint64 `json:"role"`
-		RoleName  string `json:"role_name"`
-		PublicKey string `json:"public_key"`
+		DeviceID     string `json:"device_id"`
+		Role         uint64 `json:"role"`
+		RoleName     string `json:"role_name"`
+		PublicKey    string `json:"public_key"`
+		PQCPublicKey string `json:"pqc_public_key,omitempty"`
+		PQC          string `json:"pqc"`
 	}
 	items := make([]item, 0, len(cfg.Devices))
 	for _, d := range cfg.Devices {
+		pqcStatus := "unpinned"
+		pqcB64 := ""
+		if len(d.PQCPublicKey) == protocol.MLDSA65PublicKeySize {
+			pqcStatus = "ML-DSA-65"
+			pqcB64 = base64.StdEncoding.EncodeToString(d.PQCPublicKey)
+		}
 		items = append(items, item{
-			DeviceID:  d.ID(),
-			Role:      d.Role,
-			RoleName:  auth.FormatRole(d.Role),
-			PublicKey: base64.StdEncoding.EncodeToString(d.PublicKey),
+			DeviceID:     d.ID(),
+			Role:         d.Role,
+			RoleName:     auth.FormatRole(d.Role),
+			PublicKey:    base64.StdEncoding.EncodeToString(d.PublicKey),
+			PQCPublicKey: pqcB64,
+			PQC:          pqcStatus,
 		})
 	}
 	if *jsonOut {
@@ -859,7 +869,7 @@ func runAllowlistList(args []string, stdout, stderr io.Writer, getenv func(strin
 	}
 	fmt.Fprintf(stdout, "allowed_devices=%d\n", len(items))
 	for _, it := range items {
-		fmt.Fprintf(stdout, "%s  role=%s (%d)  public_key=%s\n", it.DeviceID, it.RoleName, it.Role, it.PublicKey)
+		fmt.Fprintf(stdout, "%s  role=%s (%d)  pqc=%s  public_key=%s\n", it.DeviceID, it.RoleName, it.Role, it.PQC, it.PublicKey)
 	}
 	return nil
 }
@@ -871,12 +881,17 @@ func runAllowlistAdd(args []string, stdout, stderr io.Writer, getenv func(string
 	stateDir := fs.String("state-dir", envOrDefault(getenv, "MONIS_STATE_DIR", config.DefaultStateDir), "persistent state directory")
 	configFlag := fs.String("config", envOrDefault(getenv, "MONIS_CONFIG", ""), "config.json path")
 	pubKeyRaw := fs.String("public-key", "", "32-byte Ed25519 public key (standard base64 or 64-char hex)")
+	pqcPubKeyRaw := fs.String("pqc-public-key", "", "optional 1952-byte ML-DSA-65 public key (standard base64 or hex)")
 	roleRaw := fs.String("role", "", "device role: host (1) or client (2)")
 
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	pubKey, err := auth.ParsePublicKey(*pubKeyRaw)
+	if err != nil {
+		return err
+	}
+	pqcPubKey, err := auth.ParsePQCPublicKey(*pqcPubKeyRaw)
 	if err != nil {
 		return err
 	}
@@ -888,7 +903,7 @@ func runAllowlistAdd(args []string, stdout, stderr io.Writer, getenv func(string
 	var deviceID string
 	cfg, err := config.UpdateConfigFileAtomic(cfgPath, func(c *config.Config) error {
 		var addErr error
-		deviceID, addErr = c.AddAllowedDevice(pubKey, role)
+		deviceID, addErr = c.AddAllowedDeviceWithPQC(pubKey, pqcPubKey, role)
 		return addErr
 	})
 	if err != nil {

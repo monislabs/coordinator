@@ -8,13 +8,15 @@ type Challenge struct {
 	ExpiresAt int64  `json:"expires_at"`
 }
 
-// Registration authenticates an allowlisted Ed25519 device against a fresh Challenge.
+// Registration authenticates an allowlisted hybrid ML-DSA-65 + Ed25519 device against a fresh Challenge.
 type Registration struct {
-	DeviceID  string `json:"device_id"`
-	PublicKey []byte `json:"public_key,omitempty"`
-	Role      uint64 `json:"role,omitempty"`
-	OneShot   bool   `json:"one_shot,omitempty"`
-	Signature []byte `json:"signature"`
+	DeviceID     string `json:"device_id"`
+	PublicKey    []byte `json:"public_key,omitempty"`
+	PQCPublicKey []byte `json:"pqc_public_key,omitempty"`
+	Role         uint64 `json:"role,omitempty"`
+	OneShot      bool   `json:"one_shot,omitempty"`
+	Signature    []byte `json:"signature"`
+	PQCSignature []byte `json:"pqc_signature,omitempty"`
 }
 
 // RendezvousPublish carries an AEAD-sealed pairing payload indexed by a 32-hex rendezvous ID.
@@ -28,6 +30,7 @@ type RendezvousPublish struct {
 type EnrollmentRedemption struct {
 	DeviceID            string `json:"device_id"`
 	PublicKey           []byte `json:"public_key"`
+	PQCPublicKey        []byte `json:"pqc_public_key,omitempty"`
 	Role                uint64 `json:"role"`
 	DeploymentID        string `json:"deployment_id"`
 	ProfileDigest       string `json:"profile_digest"`
@@ -37,12 +40,14 @@ type EnrollmentRedemption struct {
 	RedemptionToken     []byte `json:"redemption_token"`
 	TokenProof          []byte `json:"token_proof"`
 	Signature           []byte `json:"signature"`
+	PQCSignature        []byte `json:"pqc_signature,omitempty"`
 }
 
 // HostEnrollmentInviteRequest allows an admitted host to mint a pairing-bound client invitation.
 type HostEnrollmentInviteRequest struct {
 	DeviceID            string `json:"device_id"`
 	PublicKey           []byte `json:"public_key"`
+	PQCPublicKey        []byte `json:"pqc_public_key,omitempty"`
 	DeploymentID        string `json:"deployment_id"`
 	ProfileDigest       string `json:"profile_digest"`
 	CanonicalOrigin     string `json:"canonical_origin"`
@@ -50,6 +55,7 @@ type HostEnrollmentInviteRequest struct {
 	PairingExpiresAt    uint64 `json:"pairing_expires_at"`
 	RequestedTTLSeconds uint64 `json:"requested_ttl_seconds"`
 	Signature           []byte `json:"signature"`
+	PQCSignature        []byte `json:"pqc_signature,omitempty"`
 }
 
 // Command is an inbound client-to-coordinator WebSocket JSON message.

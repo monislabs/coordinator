@@ -28,11 +28,13 @@ const (
 	MaxActiveHostEnrollmentInvitations = 8
 )
 
-// Device represents an admitted Ed25519 public key and its authorized signaling role.
-// Standard encoding/json serializes PublicKey as padded standard base64.
+// Device represents an admitted Ed25519 anchor key, optional ML-DSA-65 post-quantum
+// public key (1,952 bytes), and authorized signaling role.
+// Standard encoding/json serializes []byte as padded standard base64.
 type Device struct {
-	PublicKey []byte `json:"public_key"`
-	Role      uint64 `json:"role"`
+	PublicKey    []byte `json:"public_key"`
+	PQCPublicKey []byte `json:"pqc_public_key,omitempty"`
+	Role         uint64 `json:"role"`
 }
 
 // ID returns the canonical 64-character lowercase SHA-256 hex device identifier.
@@ -82,6 +84,24 @@ func ParsePublicKey(raw string) ([]byte, error) {
 	return b, nil
 }
 
+// ParsePQCPublicKey decodes an optional 1,952-byte ML-DSA-65 public key from standard base64 or hex.
+func ParsePQCPublicKey(raw string) ([]byte, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if len(trimmed) == protocol.MLDSA65PublicKeySize*2 {
+		if b, err := hex.DecodeString(trimmed); err == nil && protocol.ValidMLDSA65PublicKey(b) {
+			return b, nil
+		}
+	}
+	b, err := base64.StdEncoding.DecodeString(trimmed)
+	if err != nil || !protocol.ValidMLDSA65PublicKey(b) {
+		return nil, errors.New("pqc public key must be a valid 1952-byte ML-DSA-65 key in standard base64 or hex")
+	}
+	return b, nil
+}
+
 // ParseRole parses "host" ("1", "mac") or "client" ("2", "iphone", "ipad", "ios").
 func ParseRole(raw string) (uint64, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
@@ -125,7 +145,7 @@ func ParseInvitationID(raw string) ([]byte, error) {
 }
 
 // RegistrationInput constructs the canonical byte sequence bound to a one-use connection
-// challenge, deployment audience, device public key, and authorized role.
+// challenge, deployment audience, device public key(s), and authorized role.
 func RegistrationInput(c protocol.Challenge, d Device) []byte {
 	b := protocol.NewCanonical(protocol.RegistrationDomainTag)
 	b.Number(c.Version)
@@ -134,15 +154,30 @@ func RegistrationInput(c protocol.Challenge, d Device) []byte {
 	b.Number(uint64(c.ExpiresAt))
 	b.Blob(d.PublicKey)
 	b.Number(d.Role)
+	if len(d.PQCPublicKey) > 0 {
+		b.Blob(d.PQCPublicKey)
+	}
 	return b
 }
 
-// VerifyRegistration verifies a device's Ed25519 challenge-response signature.
+// VerifyRegistration verifies a device's Ed25519 (and optional ML-DSA-65) challenge-response signature(s).
 func VerifyRegistration(c protocol.Challenge, d Device, sig []byte, now time.Time) bool {
+	return VerifyHybridRegistration(c, d, sig, nil, now)
+}
+
+// VerifyHybridRegistration verifies Ed25519 and, when d.PQCPublicKey or pqcSig is present, ML-DSA-65.
+func VerifyHybridRegistration(c protocol.Challenge, d Device, sig, pqcSig []byte, now time.Time) bool {
 	if now.Unix() >= c.ExpiresAt || len(d.PublicKey) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
 		return false
 	}
-	return ed25519.Verify(d.PublicKey, RegistrationInput(c, d), sig)
+	sigInput := RegistrationInput(c, d)
+	if !ed25519.Verify(d.PublicKey, sigInput, sig) {
+		return false
+	}
+	if len(d.PQCPublicKey) > 0 || len(pqcSig) > 0 {
+		return protocol.VerifyMLDSA65(d.PQCPublicKey, sigInput, pqcSig)
+	}
+	return true
 }
 
 // DeriveEnrollmentRedemptionToken derives the 32-byte deployment-, origin-, profile-,
@@ -215,6 +250,9 @@ func EnrollmentRedemptionInput(c protocol.Challenge, e protocol.EnrollmentRedemp
 	b.Number(e.InvitationExpiresAt)
 	b.Blob(e.PublicKey)
 	b.Blob(verifier)
+	if len(e.PQCPublicKey) > 0 {
+		b.Blob(e.PQCPublicKey)
+	}
 	return b
 }
 
@@ -243,10 +281,13 @@ func ValidEnrollmentRedemptionShape(e protocol.EnrollmentRedemption) bool {
 		len(e.RedemptionToken) != 32 || len(e.TokenProof) != 32 || len(e.Signature) != ed25519.SignatureSize {
 		return false
 	}
-	return true
+	hasNoPQC := len(e.PQCPublicKey) == 0 && len(e.PQCSignature) == 0
+	hasFullPQC := len(e.PQCPublicKey) == protocol.MLDSA65PublicKeySize && len(e.PQCSignature) == protocol.MLDSA65SignatureSize
+	return hasNoPQC || hasFullPQC
 }
 
-// VerifyEnrollmentProofs verifies constant-time verifier match, HMAC token_proof, and Ed25519 signature.
+// VerifyEnrollmentProofs verifies constant-time verifier match, HMAC token_proof, Ed25519 signature,
+// and ML-DSA-65 signature (when PQCPublicKey is present).
 func VerifyEnrollmentProofs(
 	challenge protocol.Challenge,
 	canonicalReq protocol.EnrollmentRedemption,
@@ -262,6 +303,9 @@ func VerifyEnrollmentProofs(
 		return "invalid_enrollment_proof"
 	}
 	if !ed25519.Verify(canonicalReq.PublicKey, sigInput, canonicalReq.Signature) {
+		return "invalid_enrollment_signature"
+	}
+	if len(canonicalReq.PQCPublicKey) > 0 && !protocol.VerifyMLDSA65(canonicalReq.PQCPublicKey, sigInput, canonicalReq.PQCSignature) {
 		return "invalid_enrollment_signature"
 	}
 	return ""
@@ -282,6 +326,9 @@ func HostEnrollmentInviteInput(c protocol.Challenge, req protocol.HostEnrollment
 	b.Number(req.PairingExpiresAt)
 	b.Number(req.RequestedTTLSeconds)
 	b.Blob(req.PublicKey)
+	if len(req.PQCPublicKey) > 0 {
+		b.Blob(req.PQCPublicKey)
+	}
 	return b
 }
 
@@ -302,5 +349,10 @@ func ValidHostInviteRequestShape(req protocol.HostEnrollmentInviteRequest) bool 
 	if req.RequestedTTLSeconds == 0 || time.Duration(req.RequestedTTLSeconds)*time.Second > protocol.MaxInvitationLifetime {
 		return false
 	}
-	return len(req.Signature) == ed25519.SignatureSize
+	if len(req.Signature) != ed25519.SignatureSize {
+		return false
+	}
+	hasNoPQC := len(req.PQCPublicKey) == 0 && len(req.PQCSignature) == 0
+	hasFullPQC := len(req.PQCPublicKey) == protocol.MLDSA65PublicKeySize && len(req.PQCSignature) == protocol.MLDSA65SignatureSize
+	return hasNoPQC || hasFullPQC
 }

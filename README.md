@@ -4,11 +4,11 @@
 
 [![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Go 1.23+](https://img.shields.io/badge/Go-1.23+-00ADD8.svg)](go.mod)
+[![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8.svg)](go.mod)
 
 **`monis-coordinator`** is the official open-source, self-hosted peer-to-peer signaling and STUN discovery server for **[Monis](https://monislabs.com)** (native macOS companion + iOS/iPadOS remote desktop client).
 
-It compiles to a single static Go binary (`< 15 MB` RAM footprint) with **zero media relay**: screen video, audio, input, terminal sessions, clipboard text, and file transfers flow directly peer-to-peer between your Apple devices using end-to-end DTLS-SRTP / SCTP encryption.
+It compiles to a single static Go binary (`< 15 MB` RAM footprint) with **zero media relay** and **NIST FIPS 203 / FIPS 204 post-quantum hybrid cryptography**: screen video, audio, input, terminal sessions, clipboard text, and file transfers flow directly peer-to-peer between your Apple devices using end-to-end DTLS-SRTP / SCTP encryption anchored by `X25519MLKEM768` key establishment and `ML-DSA-65 + Ed25519` dual signatures.
 
 ---
 
@@ -16,15 +16,15 @@ It compiles to a single static Go binary (`< 15 MB` RAM footprint) with **zero m
 
 ```
 ┌──────────────────┐         TLS 1.3 WSS (/v1/ws)         ┌──────────────────┐
-│   Monis on Mac   │◄─── Ed25519 Signed SDP / ICE ───────►│ Monis on iPhone  │
+│   Monis on Mac   │◄─ ML-DSA-65 + Ed25519 Signed SDP/ICE ►│ Monis on iPhone  │
 │    (Host Role)   │         + UDP :3478 STUN             │   (Client Role)  │
 └────────┬─────────┘                                      └─────────┬────────┘
          │                                                          │
-         └══════════════ Direct End-to-End Encrypted P2P ═══════════┘
-                  (VideoToolbox H.264 + Native PTY + Input)
+         └═══════ Direct End-to-End Encrypted P2P (DTLS-SRTP) ══════┘
+            (X25519MLKEM768 Key Establishment + VideoToolbox + PTY)
 ```
 
-- **Fail-Closed Ed25519 Allowlist:** Only devices explicitly enrolled via single-use cryptographic invitations (or added by the operator) can register on `/v1/ws`.
+- **Post-Quantum Hybrid Admission & Dual Signatures (`ML-DSA-65 + Ed25519`):** Only devices explicitly enrolled via single-use cryptographic invitations (or added by the operator) can register on `/v1/ws`. Enrolled devices pin both a 32-byte `Ed25519` anchor key and a 1,952-byte NIST FIPS 204 `ML-DSA-65` public key; both signatures are verified on registration, host invitation issuance, and every routed handshake/signaling envelope, while peers derive session and paired keys end-to-end using NIST FIPS 203 `X25519MLKEM768` (`ML-KEM-768 + X25519`).
 - **Zero-Touch Bare-IP or Domain TLS:** Works out of the box on a bare public IPv4/IPv6 VPS without owning a domain. `quickstart` generates a pinned P-256 Root CA (`pinned_ca_der`) + 800-day leaf certificate embedded directly into your connection code—no manual trust profile installation on macOS or iOS. Public ACME / Let's Encrypt certificates are also supported.
 - **Built-In RFC 5389 UDP STUN (`:3478/udp`):** Single-binary NAT `srflx` candidate discovery with zero external dependencies. Relay `Allocate` (`0x0003`) requests are immediately rejected with `403 Forbidden`.
 - **Zero-Knowledge Optical Rendezvous:** Supports Monis Nebula Codes over cellular 4G/5G using short-lived ChaCha20-Poly1305 sealed rendezvous blobs that the coordinator cannot decrypt.
@@ -94,7 +94,7 @@ curl -fsSk https://127.0.0.1:8443/healthz
 
 ---
 
-### Option 3: Build from Source (`Go 1.23+`)
+### Option 3: Build from Source (`Go 1.25+`)
 
 ```bash
 git clone https://github.com/monislabs/coordinator.git
@@ -154,8 +154,8 @@ sudo monis-coordinator allowlist list
 # Revoke a device by its 64-character SHA-256 device_id
 sudo monis-coordinator allowlist remove --device-id <64-char-hex-device-id>
 
-# Pre-admit an Ed25519 public key manually
-sudo monis-coordinator allowlist add --public-key <base64-or-64-hex> --role host
+# Pre-admit a device manually (ML-DSA-65 public key can be supplied now or auto-pinned on first verified connect)
+sudo monis-coordinator allowlist add --public-key <base64-or-64-hex> [--pqc-public-key <base64>] --role host
 ```
 
 ### Bring Your Own Certificate (Let's Encrypt / Public CA)
@@ -188,7 +188,7 @@ sudo monis-coordinator export-profile --state-dir /var/lib/monis-coordinator --p
 coordinator/
 ├── cmd/monis-coordinator/   # CLI entrypoint (quickstart, serve, invite, allowlist, validate, export-profile)
 ├── internal/
-│   ├── auth/                # Ed25519 identities, challenge-response & HKDF-SHA256 enrollment proofs
+│   ├── auth/                # ML-DSA-65 + Ed25519 identities, challenge-response & HKDF-SHA256 enrollment proofs
 │   ├── config/              # Atomic 0600 JSON persistence, flock, P-256 PKI generator & auto-renewal
 │   ├── protocol/            # Canonical binary framing, wire envelopes & PublicServiceProfile
 │   ├── rendezvous/          # Bounded zero-knowledge optical pairing rendezvous store

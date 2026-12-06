@@ -5,6 +5,8 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/json"
+	"os"
 	"testing"
 	"time"
 
@@ -86,5 +88,57 @@ func TestRegistrationAndEnrollmentProofs(t *testing.T) {
 	tampered.TokenProof[0] ^= 0xff
 	if code := auth.VerifyEnrollmentProofs(ch, tampered, verifier); code != "invalid_enrollment_proof" {
 		t.Fatalf("expected invalid_enrollment_proof, got %q", code)
+	}
+}
+
+func TestSwiftCryptoKitHybridRegistrationVector(t *testing.T) {
+	raw, err := os.ReadFile("../protocol/testdata/swift_pqc_hybrid_vector.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Registration struct {
+			PublicKeyB64    string `json:"public_key_b64"`
+			PQCPublicKeyB64 string `json:"pqc_public_key_b64"`
+			Role            uint64 `json:"role"`
+			Audience        string `json:"audience"`
+			NonceB64        string `json:"nonce_b64"`
+			ExpiresAt       int64  `json:"expires_at"`
+			SignatureB64    string `json:"signature_b64"`
+			PQCSignatureB64 string `json:"pqc_signature_b64"`
+		} `json:"registration"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatal(err)
+	}
+	pub, _ := base64.StdEncoding.DecodeString(fixture.Registration.PublicKeyB64)
+	pqcPub, _ := base64.StdEncoding.DecodeString(fixture.Registration.PQCPublicKeyB64)
+	nonce, _ := base64.StdEncoding.DecodeString(fixture.Registration.NonceB64)
+	sig, _ := base64.StdEncoding.DecodeString(fixture.Registration.SignatureB64)
+	pqcSig, _ := base64.StdEncoding.DecodeString(fixture.Registration.PQCSignatureB64)
+
+	dev := auth.Device{PublicKey: pub, PQCPublicKey: pqcPub, Role: fixture.Registration.Role}
+	ch := protocol.Challenge{
+		Version:   1,
+		Audience:  fixture.Registration.Audience,
+		Nonce:     nonce,
+		ExpiresAt: fixture.Registration.ExpiresAt,
+	}
+	now := time.Unix(fixture.Registration.ExpiresAt-10, 0)
+	if !auth.VerifyHybridRegistration(ch, dev, sig, pqcSig, now) {
+		t.Fatal("VerifyHybridRegistration failed on valid Swift CryptoKit ML-DSA-65 + Ed25519 vector")
+	}
+	if auth.VerifyHybridRegistration(ch, dev, sig, nil, now) {
+		t.Fatal("VerifyHybridRegistration accepted stripped ML-DSA-65 signature for PQC-pinned device")
+	}
+	badPQC := append([]byte(nil), pqcSig...)
+	badPQC[0] ^= 0x80
+	if auth.VerifyHybridRegistration(ch, dev, sig, badPQC, now) {
+		t.Fatal("VerifyHybridRegistration accepted tampered ML-DSA-65 signature")
+	}
+	badEd := append([]byte(nil), sig...)
+	badEd[0] ^= 0x80
+	if auth.VerifyHybridRegistration(ch, dev, badEd, pqcSig, now) {
+		t.Fatal("VerifyHybridRegistration accepted tampered Ed25519 signature")
 	}
 }

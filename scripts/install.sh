@@ -86,7 +86,7 @@ die() {
   exit 1
 }
 
-has_go_123() {
+has_go_125() {
   if ! command -v go >/dev/null 2>&1; then
     return 1
   fi
@@ -96,7 +96,7 @@ has_go_123() {
   major="${ver%%.*}"
   minor="${ver#*.}"
   minor="${minor%%.*}"
-  [[ "${major}" -gt 1 ]] || { [[ "${major}" -eq 1 ]] && [[ "${minor}" -ge 23 ]]; }
+  [[ "${major}" -gt 1 ]] || { [[ "${major}" -eq 1 ]] && [[ "${minor}" -ge 25 ]]; }
 }
 
 has_docker_compose() {
@@ -106,7 +106,7 @@ has_docker_compose() {
 OS_NAME="$(uname -s)"
 if [[ "${METHOD}" == "auto" ]]; then
   if [[ "${OS_NAME}" == "Linux" ]] && command -v systemctl >/dev/null 2>&1 && [[ -d /run/systemd/system ]]; then
-    if has_go_123 || command -v docker >/dev/null 2>&1; then
+    if has_go_125 || command -v docker >/dev/null 2>&1; then
       METHOD="systemd"
     elif has_docker_compose; then
       METHOD="docker"
@@ -149,11 +149,11 @@ build_binary() {
   local src_dir="$1"
   local out_bin="$2"
   mkdir -p "$(dirname "${out_bin}")"
-  if has_go_123; then
+  if has_go_125; then
     log "Building monis-coordinator from source with $(go version)..."
     (cd "${src_dir}" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${out_bin}" ./cmd/monis-coordinator)
   elif command -v docker >/dev/null 2>&1; then
-    log "Building static monis-coordinator binary via golang:1.23-bookworm container..."
+    log "Building static monis-coordinator binary via golang:1.25-bookworm container..."
     local goos goarch
     goos="$(uname -s | tr '[:upper:]' '[:lower:]')"
     goarch="$(uname -m)"
@@ -167,12 +167,12 @@ build_binary() {
       -v "${src_dir}:/src:ro" \
       -v "${TMP_WORK}:/out" \
       -w /src \
-      golang:1.23-bookworm \
+      golang:1.25-bookworm \
       env CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
       go build -trimpath -ldflags="-s -w" -o /out/monis-coordinator ./cmd/monis-coordinator
     install -m 0755 "${TMP_WORK}/monis-coordinator" "${out_bin}"
   else
-    die "Go >= 1.23 or Docker is required to build monis-coordinator"
+    die "Go >= 1.25 or Docker is required to build monis-coordinator"
   fi
   chmod 0755 "${out_bin}"
 }

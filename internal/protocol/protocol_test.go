@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
+	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -60,6 +61,74 @@ func TestSwiftEnvelopeSigningVector(t *testing.T) {
 	}
 	if err := fixture.Envelope.Verify(); err != nil {
 		t.Fatalf("Verify failed on valid Swift vector: %v", err)
+	}
+}
+
+func TestSwiftCryptoKitPQCHybridVectorAndTamperRejection(t *testing.T) {
+	raw, err := os.ReadFile("testdata/swift_pqc_hybrid_vector.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fixture struct {
+		Envelope               protocol.Envelope `json:"envelope"`
+		SigningInputHex        string            `json:"signing_input_hex"`
+		MLKEM768SeedB64        string            `json:"mlkem768_seed_b64"`
+		MLKEM768EncapKeyB64    string            `json:"mlkem768_encap_key_b64"`
+		MLKEM768CiphertextB64  string            `json:"mlkem768_ciphertext_b64"`
+		MLKEM768SharedSecretB64 string           `json:"mlkem768_shared_secret_b64"`
+	}
+	if err := json.Unmarshal(raw, &fixture); err != nil {
+		t.Fatalf("Unmarshal failed: %v", err)
+	}
+	gotHex := hex.EncodeToString(fixture.Envelope.SigningInput())
+	if gotHex != fixture.SigningInputHex {
+		t.Fatalf("PQC signing input mismatch:\ngot:  %s\nwant: %s", gotHex, fixture.SigningInputHex)
+	}
+	if err := fixture.Envelope.Verify(); err != nil {
+		t.Fatalf("Verify failed on valid Swift CryptoKit PQC hybrid vector: %v", err)
+	}
+
+	// Tampering ML-DSA-65 signature while keeping Ed25519 valid must fail.
+	badPQC := fixture.Envelope
+	badPQC.PQCSignature = append([]byte(nil), fixture.Envelope.PQCSignature...)
+	badPQC.PQCSignature[100] ^= 0x01
+	if err := badPQC.Verify(); err == nil {
+		t.Fatal("expected tampered ML-DSA-65 signature to be rejected even when Ed25519 is valid")
+	}
+
+	// Tampering Ed25519 signature while keeping ML-DSA-65 valid must fail.
+	badEd := fixture.Envelope
+	badEd.Signature = append([]byte(nil), fixture.Envelope.Signature...)
+	badEd.Signature[10] ^= 0x01
+	if err := badEd.Verify(); err == nil {
+		t.Fatal("expected tampered Ed25519 signature to be rejected even when ML-DSA-65 is valid")
+	}
+
+	// Stripping ML-DSA-65 signature while keeping SenderPQCPublicKey must fail.
+	stripped := fixture.Envelope
+	stripped.PQCSignature = nil
+	if err := stripped.Verify(); err == nil {
+		t.Fatal("expected stripped ML-DSA-65 signature to be rejected")
+	}
+
+	// Verify Go stdlib crypto/mlkem interop with Swift CryptoKit MLKEM768 vector.
+	kemSeed, err := base64.StdEncoding.DecodeString(fixture.MLKEM768SeedB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dk, err := mlkem.NewDecapsulationKey768(kemSeed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEncap, _ := base64.StdEncoding.DecodeString(fixture.MLKEM768EncapKeyB64)
+	if !bytes.Equal(dk.EncapsulationKey().Bytes(), wantEncap) {
+		t.Fatal("ML-KEM-768 encapsulation key mismatch between Go stdlib and Swift CryptoKit")
+	}
+	ct, _ := base64.StdEncoding.DecodeString(fixture.MLKEM768CiphertextB64)
+	wantSS, _ := base64.StdEncoding.DecodeString(fixture.MLKEM768SharedSecretB64)
+	gotSS, err := dk.Decapsulate(ct)
+	if err != nil || !bytes.Equal(gotSS, wantSS) {
+		t.Fatalf("ML-KEM-768 decapsulated shared secret mismatch: err=%v", err)
 	}
 }
 

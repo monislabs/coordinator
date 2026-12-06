@@ -150,10 +150,10 @@ func DefaultConfig() Config {
 	}
 }
 
-// LoadConfig strictly decodes and validates a bounded JSON configuration document (<= 128 KiB).
+// LoadConfig strictly decodes and validates a bounded JSON configuration document (<= 1 MiB).
 func LoadConfig(r io.Reader) (Config, error) {
-	b, err := io.ReadAll(io.LimitReader(r, 128*1024+1))
-	if err != nil || len(b) > 128*1024 {
+	b, err := io.ReadAll(io.LimitReader(r, 1024*1024+1))
+	if err != nil || len(b) > 1024*1024 {
 		return Config{}, errors.New("cannot read bounded config")
 	}
 	c := DefaultConfig()
@@ -189,7 +189,8 @@ func (c Config) Validate() error {
 	}
 	seenDevices := make(map[string]bool, len(c.Devices))
 	for _, d := range c.Devices {
-		if len(d.PublicKey) != ed25519.PublicKeySize || (d.Role != protocol.HostRole && d.Role != protocol.ClientRole) || seenDevices[d.ID()] {
+		if len(d.PublicKey) != ed25519.PublicKeySize || (d.Role != protocol.HostRole && d.Role != protocol.ClientRole) ||
+			(len(d.PQCPublicKey) != 0 && !protocol.ValidMLDSA65PublicKey(d.PQCPublicKey)) || seenDevices[d.ID()] {
 			return errors.New("invalid or duplicate allowlisted device")
 		}
 		seenDevices[d.ID()] = true
@@ -356,8 +357,9 @@ func (c Config) Clone() Config {
 	out.Devices = make([]auth.Device, len(c.Devices))
 	for i, d := range c.Devices {
 		out.Devices[i] = auth.Device{
-			PublicKey: append([]byte(nil), d.PublicKey...),
-			Role:      d.Role,
+			PublicKey:    append([]byte(nil), d.PublicKey...),
+			PQCPublicKey: append([]byte(nil), d.PQCPublicKey...),
+			Role:         d.Role,
 		}
 	}
 	out.EnrollmentInvitations = make([]auth.EnrollmentInvitationRecord, len(c.EnrollmentInvitations))
@@ -712,13 +714,25 @@ func (c *Config) RevokeEnrollmentInvitation(selector string) (auth.EnrollmentInv
 
 // AddAllowedDevice appends a 32-byte Ed25519 public key and role to c.Devices.
 func (c *Config) AddAllowedDevice(pubKey []byte, role uint64) (string, error) {
+	return c.AddAllowedDeviceWithPQC(pubKey, nil, role)
+}
+
+// AddAllowedDeviceWithPQC appends a 32-byte Ed25519 public key, optional 1,952-byte ML-DSA-65 public key, and role to c.Devices.
+func (c *Config) AddAllowedDeviceWithPQC(pubKey, pqcPubKey []byte, role uint64) (string, error) {
 	if len(pubKey) != ed25519.PublicKeySize {
 		return "", errors.New("invalid Ed25519 public key length")
+	}
+	if len(pqcPubKey) != 0 && !protocol.ValidMLDSA65PublicKey(pqcPubKey) {
+		return "", errors.New("invalid ML-DSA-65 public key")
 	}
 	if role != protocol.HostRole && role != protocol.ClientRole {
 		return "", errors.New("invalid device role")
 	}
-	candidate := auth.Device{PublicKey: append([]byte(nil), pubKey...), Role: role}
+	candidate := auth.Device{
+		PublicKey:    append([]byte(nil), pubKey...),
+		PQCPublicKey: append([]byte(nil), pqcPubKey...),
+		Role:         role,
+	}
 	id := candidate.ID()
 	for _, existing := range c.Devices {
 		if existing.ID() == id {

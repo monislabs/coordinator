@@ -4,11 +4,11 @@
 
 [![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Go 1.23+](https://img.shields.io/badge/Go-1.23+-00ADD8.svg)](go.mod)
+[![Go 1.25+](https://img.shields.io/badge/Go-1.25+-00ADD8.svg)](go.mod)
 
 **`monis-coordinator`** 是 **[Monis](https://monislabs.com)**（原生 macOS 被控端 + iOS/iPadOS 远控客户端）官方开源的自建点对点（P2P）信令与 STUN 打洞协调服务。
 
-服务端编译为单一静态 Go 二进制文件（内存占用 `< 15 MB`），采用严格的**零媒体中继（Zero-Media-Relay）**架构：桌面画面、音频、触控与键鼠输入、原生 PTY 终端、剪贴板与文件传输全部在你的 Apple 设备之间通过端到端加密（DTLS-SRTP / SCTP）直连传输，绝不经过服务器中转。
+服务端编译为单一静态 Go 二进制文件（内存占用 `< 15 MB`），采用严格的**零媒体中继（Zero-Media-Relay）**架构与 **NIST FIPS 203 / FIPS 204 后量子混合密码学**：桌面画面、音频、触控与键鼠输入、原生 PTY 终端、剪贴板与文件传输全部在你的 Apple 设备之间通过端到端加密（DTLS-SRTP / SCTP，结合 `X25519MLKEM768` 混合密钥协商与 `ML-DSA-65 + Ed25519` 双签名校验）直连传输，绝不经过服务器中转。
 
 ---
 
@@ -16,15 +16,15 @@
 
 ```
 ┌──────────────────┐         TLS 1.3 WSS (/v1/ws)         ┌──────────────────┐
-│   Mac 端 Monis   │◄─── Ed25519 签名 SDP / ICE 信令 ────►│ iPhone 端 Monis  │
+│   Mac 端 Monis   │◄─ ML-DSA-65 + Ed25519 签名 SDP/ICE ─►│ iPhone 端 Monis  │
 │    (Host 角色)   │         + UDP :3478 STUN             │  (Client 角色)   │
 └────────┬─────────┘                                      └─────────┬────────┘
          │                                                          │
-         └════════════════ 端到端加密 P2P 原生直连 ═════════════════┘
-                  (VideoToolbox H.264 + 原生 PTY + 键鼠触控)
+         └═══════════ 端到端加密 P2P 原生直连 (DTLS-SRTP) ═══════════┘
+              (X25519MLKEM768 密钥建立 + VideoToolbox + 原生 PTY)
 ```
 
-- **默认拒绝的 Ed25519 白名单准入：** 只有通过一次性加密邀请码完成准入（或由管理员手动加入白名单）的设备公钥才能在 `/v1/ws` 注册。
+- **默认拒绝的后量子混合白名单准入（`ML-DSA-65 + Ed25519`）：** 只有通过一次性加密邀请码完成准入（或由管理员手动加入白名单）的设备才能在 `/v1/ws` 注册。已准入设备同时钉扎 32 字节 `Ed25519` 身份公钥与 1,952 字节 NIST FIPS 204 `ML-DSA-65` 后量子公钥，注册、主机签发邀请与信令信封全程执行双签名校验；两端会话与配对密钥采用 NIST FIPS 203 `X25519MLKEM768`（`ML-KEM-768 + X25519`）端到端派生。
 - **裸公网 IP 与域名开箱即用（免手动装证书）：** 无需购买域名也能安全开启 TLS 1.3。`quickstart` 会自动生成专用的 P-256 根证书（`pinned_ca_der`）与 800 天服务端叶子证书并内嵌到连接码中，Mac 与 iPhone 粘贴连接码即可完成证书锚定校验，无需在系统里手动安装描述文件；同时也支持接入 Let's Encrypt 等公共域名证书。
 - **内置零依赖 RFC 5389 UDP STUN（`:3478/udp`）：** 单进程内置 UDP 公网映射发现（`srflx`），无需额外部署其他组件；收到中继分配请求（`0x0003`）时立即返回 `403 Forbidden`，避免客户端 ICE 探测卡顿。
 - **零知识光学配对寻址（Nebula Code）：** 支持在 4G/5G 蜂窝网络下直接扫描 Mac 屏幕上的星云码完成首次配对，服务端仅短暂缓存 ChaCha20-Poly1305 密文载荷，无法解密任何配对密钥。
@@ -94,7 +94,7 @@ curl -fsSk https://127.0.0.1:8443/healthz
 
 ---
 
-### 方式三：源码编译运行（`Go 1.23+`）
+### 方式三：源码编译运行（`Go 1.25+`）
 
 ```bash
 git clone https://github.com/monislabs/coordinator.git
@@ -154,8 +154,8 @@ sudo monis-coordinator allowlist list
 # 按 64 位 SHA-256 device_id 移除并吊销设备
 sudo monis-coordinator allowlist remove --device-id <64位十六进制device_id>
 
-# 手动预置设备的 Ed25519 公钥
-sudo monis-coordinator allowlist add --public-key <base64或64位hex公钥> --role host
+# 手动预置设备公钥（可同时指定 --pqc-public-key，或在设备首次通过双签名连接时自动钉扎 ML-DSA-65 公钥）
+sudo monis-coordinator allowlist add --public-key <base64或64位hex公钥> [--pqc-public-key <base64>] --role host
 ```
 
 ### 使用自有域名证书（Let's Encrypt / ACME）
@@ -188,7 +188,7 @@ sudo monis-coordinator export-profile --state-dir /var/lib/monis-coordinator --p
 coordinator/
 ├── cmd/monis-coordinator/   # CLI 入口（quickstart, serve, invite, allowlist, validate, export-profile）
 ├── internal/
-│   ├── auth/                # Ed25519 设备身份、挑战-响应验签与 HKDF-SHA256 准入凭证校验
+│   ├── auth/                # ML-DSA-65 + Ed25519 设备身份、挑战-响应双签名与 HKDF-SHA256 准入校验
 │   ├── config/              # 0600 原子配置持久化、flock 文件锁、P-256 自签 PKI 与叶子证书自动续期
 │   ├── protocol/            # 标准二进制签名编码、信令信封校验与 PublicServiceProfile
 │   ├── rendezvous/          # 零知识星云码配对寻址内存存储（自动过期清理）

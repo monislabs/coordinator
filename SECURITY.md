@@ -1,22 +1,24 @@
 # Security Policy & Cryptographic Architecture
 
-## Zero-Media-Relay Architecture
+## Zero-Media-Relay & Post-Quantum Hybrid Architecture
 
 `monis-coordinator` is a strictly **signaling-only and STUN hole-punching** coordinator for [Monis](https://monislabs.com). By design, it **never** relays, decrypts, inspects, or stores screen video, audio, keyboard/trackpad events, PTY terminal streams, clipboard items, or transferred files:
 
-1. **Authenticated Control Signaling (`/v1/ws` over TLS 1.2/1.3):** Routes bounded, Ed25519-signed handshake and WebRTC SDP/ICE signaling envelopes (`<= 192 KiB`) between explicitly admitted devices.
-2. **Direct NAT Discovery (`:3478/udp` RFC 5389 STUN):** Answers unauthenticated RFC 5389 `Binding` (`0x0001`) requests with `XOR-MAPPED-ADDRESS` + `FINGERPRINT` so peers discover their server-reflexive (`srflx`) UDP addresses in 1 RTT. Relay `Allocate` (`0x0003`) requests are immediately rejected with `403 Forbidden`.
-3. **End-to-End Encrypted Peer-to-Peer Media:** Once ICE candidates are exchanged, your Mac and iPhone/iPad establish a direct peer-to-peer DTLS-SRTP / SCTP session authenticated by a paired pre-shared key (`PSK`) stored exclusively in each device's Apple Keychain.
+1. **Post-Quantum Hybrid Control Signaling (`/v1/ws` over TLS 1.2/1.3):** Routes bounded handshake and WebRTC SDP/ICE signaling envelopes (`<= 192 KiB`) signed with **NIST FIPS 204 `ML-DSA-65` (`3,309 B`) + `Ed25519` (`64 B`)** dual signatures between explicitly admitted devices. Both signatures must verify over the identical canonical binary transcript; tampering with or stripping either signature fails closed.
+2. **End-to-End Hybrid Key Establishment (`X25519MLKEM768`):** During peer authentication, Mac and iPhone/iPad combine ephemeral `X25519` ECDH with **NIST FIPS 203 `ML-KEM-768`** (`1,184 B` encapsulation key / `1,088 B` ciphertext -> `64 B` combined IKM) salted by the `256-bit` pairing secret or paired pre-shared key (`PSK` in Apple Keychain) via domain-separated `HKDF-SHA256`. Optical Nebula Codes carry `256-bit` pairing entropy (`128-bit` post-quantum security under Grover's bound) and `ChaCha20-Poly1305` `256-bit` symmetric AEAD rendezvous payloads.
+3. **Direct NAT Discovery (`:3478/udp` RFC 5389 STUN):** Answers unauthenticated RFC 5389 `Binding` (`0x0001`) requests with `XOR-MAPPED-ADDRESS` + `FINGERPRINT` so peers discover their server-reflexive (`srflx`) UDP addresses in 1 RTT. Relay `Allocate` (`0x0003`) requests are immediately rejected with `403 Forbidden`.
+4. **End-to-End Encrypted Peer-to-Peer Media:** Once ICE candidates are exchanged, your Mac and iPhone/iPad establish a direct peer-to-peer DTLS-SRTP / SCTP session authenticated by keys stored exclusively in each device's Apple Keychain.
 
 Even a fully compromised coordinator host cannot decrypt an active screen session, forge a pairing approval without the 6-digit human verification step on your Mac, or impersonate a previously paired device.
 
-## Closed Allowlist & Device Admission Model
+## Closed Allowlist, PQC Key Pinning & Device Admission Model
 
 Self-hosted coordinators operate in **fail-closed allowlist mode**:
 
-- **No Open Registration:** Unrecognized Ed25519 public keys are rejected before entering the signaling loop.
+- **No Open Registration:** Unrecognized public keys are rejected before entering the signaling loop.
+- **Downgrade-Proof `ML-DSA-65` Pinning:** Enrollment persists both the device's `32-byte` `Ed25519` anchor key and `1,952-byte` `ML-DSA-65` public key in `config.json`. Legacy `Ed25519`-only allowlist entries seamlessly pin the device's `ML-DSA-65` public key upon its first verified hybrid connection and reject any subsequent `ML-DSA-65` stripping or key mismatch.
 - **One-Way Invitation Verifiers:** When `monis-coordinator quickstart` or `monis-coordinator invite` mints a single-use connection code (`mac_server_invitation` or `client_server_invitation`, default TTL `9m50s`, maximum `10m`), `config.json` persists **only** a domain-separated `SHA-256` verifier (`verifier_sha256`) of an `HKDF-SHA256` redemption token. Neither `token_secret` nor `redemption_token` is ever written to server configuration.
-- **Challenge-Bound Enrollment & Registration:** Every `/v1/ws` connection begins with a fresh 32-byte `crypto/rand` challenge bound to the deployment's `audience`, `deployment_id`, `canonical_origin`, and `profile_digest`.
+- **Challenge-Bound Enrollment & Registration:** Every `/v1/ws` connection begins with a fresh 32-byte `crypto/rand` challenge bound to the deployment's `audience`, `deployment_id`, `canonical_origin`, `profile_digest`, `Ed25519` public key, and `ML-DSA-65` public key.
 - **Hot-Reload Revocation:** Removing a device via `monis-coordinator allowlist remove` updates `config.json` atomically (`0600` temp file + `fsync` + `rename` under an exclusive `flock`) and drops revoked peers on the next admission reload without restarting the daemon.
 
 ## Pinned Root CA TLS (`pinned_ca_der`)
