@@ -40,6 +40,7 @@ jobs:
             --bin-dir /tmp/monis-ci-bin \
             --state-dir /tmp/monis-ci-state \
             --host 203.0.114.10
+          /tmp/monis-ci-bin/monis-server validate --state-dir /tmp/monis-ci-state
           /tmp/monis-ci-bin/monis-coordinator validate --state-dir /tmp/monis-ci-state
 
   docker:

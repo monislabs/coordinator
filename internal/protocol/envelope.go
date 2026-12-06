@@ -158,8 +158,8 @@ func (e Envelope) VerifyForServer(allowInvitationMode bool) error {
 		if len(e.PQKEMPayload) != 0 && len(e.PQKEMPayload) != MLKEM768CiphertextSize {
 			return errors.New("invalid pq kem ciphertext")
 		}
-		if hasFullPQC && len(e.PQKEMPayload) != MLKEM768CiphertextSize {
-			return errors.New("missing pq kem ciphertext")
+		if len(e.SenderPQCPublicKey) == 0 && len(e.PQKEMPayload) != 0 {
+			return errors.New("unexpected pq kem ciphertext without pqc identity")
 		}
 	default:
 		if len(e.PQKEMPayload) != 0 {

@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"bytes"
@@ -18,7 +18,7 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 
 	// 1. TEST-NET-3 (203.0.113.10) must be rejected by quickstart!
 	var out, errBuf bytes.Buffer
-	code := runCLI([]string{"quickstart", "--state-dir", stateDir, "--host", "203.0.113.10"}, &out, &errBuf, nil)
+	code := Run("monis-server", []string{"quickstart", "--state-dir", stateDir, "--host", "203.0.113.10"}, &out, &errBuf, nil)
 	if code == 0 {
 		t.Fatal("expected TEST-NET-3 203.0.113.10 to be rejected by quickstart")
 	}
@@ -26,7 +26,7 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 	// 2. Valid public IPv4 (203.0.114.10) succeeds and emits valid single-line connection codes!
 	out.Reset()
 	errBuf.Reset()
-	code = runCLI([]string{
+	code = Run("monis-server", []string{
 		"quickstart",
 		"--state-dir", stateDir,
 		"--host", "203.0.114.10",
@@ -73,13 +73,13 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 	pubB64 := base64.StdEncoding.EncodeToString(pub)
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"allowlist", "add", "--state-dir", stateDir, "--public-key", pubB64, "--role", "host"}, &out, &errBuf, nil); c != 0 {
+	if c := Run("monis-server", []string{"allowlist", "add", "--state-dir", stateDir, "--public-key", pubB64, "--role", "host"}, &out, &errBuf, nil); c != 0 {
 		t.Fatalf("allowlist add failed: %s", errBuf.String())
 	}
 
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"quickstart", "--state-dir", stateDir, "--host", "203.0.114.10", "--json"}, &out, &errBuf, nil); c != 0 {
+	if c := Run("monis-server", []string{"quickstart", "--state-dir", stateDir, "--host", "203.0.114.10", "--json"}, &out, &errBuf, nil); c != 0 {
 		t.Fatalf("quickstart re-run failed: %s", errBuf.String())
 	}
 	var qsRerun quickstartOutput
@@ -91,7 +91,7 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 	// 4. Test invite shorthand, raw-enrollment, list, revoke, validate, export-profile, version.
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"invite", "--state-dir", stateDir, "--role", "client"}, &out, &errBuf, nil); c != 0 {
+	if c := Run("monis-server", []string{"invite", "--state-dir", stateDir, "--role", "client"}, &out, &errBuf, nil); c != 0 {
 		t.Fatalf("invite --role client failed: %s", errBuf.String())
 	}
 	var extraClient protocol.ServerInvitationBundle
@@ -101,7 +101,7 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"invite", "--state-dir", stateDir, "--role", "host", "--raw-enrollment"}, &out, &errBuf, nil); c != 0 {
+	if c := Run("monis-server", []string{"invite", "--state-dir", stateDir, "--role", "host", "--raw-enrollment"}, &out, &errBuf, nil); c != 0 {
 		t.Fatalf("invite --raw-enrollment failed: %s", errBuf.String())
 	}
 	var rawInv protocol.ServiceEnrollmentInvitationWire
@@ -111,13 +111,13 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"validate", "--state-dir", stateDir}, &out, &errBuf, nil); c != 0 {
+	if c := Run("monis-server", []string{"validate", "--state-dir", stateDir}, &out, &errBuf, nil); c != 0 {
 		t.Fatalf("validate failed: %s", errBuf.String())
 	}
 
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"export-profile", "--state-dir", stateDir, "--print-digest"}, &out, &errBuf, nil); c != 0 {
+	if c := Run("monis-server", []string{"export-profile", "--state-dir", stateDir, "--print-digest"}, &out, &errBuf, nil); c != 0 {
 		t.Fatalf("export-profile failed: %s", errBuf.String())
 	}
 	var exportedProf protocol.PublicServiceProfile
@@ -133,7 +133,7 @@ func TestCLIQuickstartInviteAllowlistValidateAndExport(t *testing.T) {
 
 	out.Reset()
 	errBuf.Reset()
-	if c := runCLI([]string{"version"}, &out, &errBuf, nil); c != 0 || !strings.Contains(out.String(), "monis-coordinator") {
+	if c := Run("monis-server", []string{"version"}, &out, &errBuf, nil); c != 0 || !strings.Contains(out.String(), "monis-server") {
 		t.Fatalf("version command failed: %s", out.String())
 	}
 }

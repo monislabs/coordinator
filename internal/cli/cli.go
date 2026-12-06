@@ -1,4 +1,4 @@
-package main
+package cli
 
 import (
 	"context"
@@ -30,14 +30,17 @@ import (
 )
 
 var (
-	version = "1.0.0"
-	commit  = "dev"
+	Version = "1.0.0"
+	Commit  = "dev"
 )
 
 // ipDetectFunc is overridable in unit tests so quickstart never requires live internet in CI.
 var ipDetectFunc = config.DetectPublicIPv4
 
-func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+func Run(prog string, args []string, stdout, stderr io.Writer, getenv func(string) string) int {
+	if prog == "" {
+		prog = "monis-server"
+	}
 	if getenv == nil {
 		getenv = os.Getenv
 	}
@@ -53,7 +56,7 @@ func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string)
 			return 0
 		}
 		if sub == "-v" || sub == "--version" {
-			fmt.Fprintf(stdout, "monis-coordinator %s (%s, %s)\n", version, commit, runtime.Version())
+			fmt.Fprintf(stdout, "%s %s (%s, %s)\n", prog, Version, Commit, runtime.Version())
 			return 0
 		}
 		rest = args
@@ -66,7 +69,7 @@ func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string)
 		printUsage(stdout)
 		return 0
 	case "version":
-		fmt.Fprintf(stdout, "monis-coordinator %s (%s, %s)\n", version, commit, runtime.Version())
+		fmt.Fprintf(stdout, "%s %s (%s, %s)\n", prog, Version, Commit, runtime.Version())
 		return 0
 	case "serve":
 		err = runServe(rest, stdout, stderr, getenv)
@@ -98,10 +101,10 @@ func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string)
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, `monis-coordinator — Zero-media-relay P2P signaling & STUN coordinator for Monis
+	fmt.Fprintf(w, `monis-server — Zero-media-relay P2P signaling & STUN coordinator for Monis
 
 Usage:
-  monis-coordinator <command> [flags]
+  monis-server <command> [flags]
 
 Commands:
   quickstart      Initialize TLS PKI + config.json and print ready-to-paste connection codes
@@ -113,7 +116,7 @@ Commands:
   healthcheck     Probe /healthz (used by container healthchecks)
   version         Print version and Go runtime information
 
-Run "monis-coordinator <command> --help" for command-specific flags.
+Run "monis-server <command> --help" for command-specific flags.
 `)
 }
 
@@ -381,7 +384,7 @@ func runQuickstart(args []string, stdout, stderr io.Writer, getenv func(string) 
 	fmt.Fprintf(stdout, "%s\n\n", outData.ClientConnectionCode)
 	fmt.Fprintf(stdout, "--------------------------------------------------------------------------------\n")
 	fmt.Fprintf(stdout, "  Firewall Ports  : Allow %d/tcp (WSS) and %d/udp (STUN) inbound\n", *portFlag, *stunPortFlag)
-	fmt.Fprintf(stdout, "  Mint New Codes  : monis-coordinator invite --state-dir %s --role host\n", *stateDir)
+	fmt.Fprintf(stdout, "  Mint New Codes  : monis-server invite --state-dir %s --role host\n", *stateDir)
 	fmt.Fprintf(stdout, "================================================================================\n")
 	return nil
 }
@@ -483,7 +486,7 @@ func runServe(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	cfgPath, certPath, keyPath := resolvePaths(*stateDir, *configFlag, *tlsCert, *tlsKey)
 	cfg, err := config.LoadConfigFile(cfgPath)
 	if err != nil {
-		return fmt.Errorf("cannot load config %s: %w (run 'monis-coordinator quickstart' to initialize)", cfgPath, err)
+		return fmt.Errorf("cannot load config %s: %w (run 'monis-server quickstart' to initialize)", cfgPath, err)
 	}
 
 	expectedHost := ""
@@ -567,9 +570,9 @@ func runServe(args []string, stdout, stderr io.Writer, getenv func(string) strin
 	if stunSrv != nil {
 		stunBound = stunSrv.Addr().String()
 	}
-	log.Printf("monis-coordinator %s listening on %s (stun=%s, allowed_devices=%d)", version, listener.Addr(), stunBound, len(cfg.Devices))
+	log.Printf("monis-server %s listening on %s (stun=%s, allowed_devices=%d)", Version, listener.Addr(), stunBound, len(cfg.Devices))
 	if len(cfg.Devices) == 0 && !cfg.HasActiveEnrollmentInvitation(now) {
-		log.Printf("notice: allowlist is empty and no active invitations exist; run 'monis-coordinator invite --role host' to enroll a Mac")
+		log.Printf("notice: allowlist is empty and no active invitations exist; run 'monis-server invite --role host' to enroll a Mac")
 	}
 	_ = stdout
 
@@ -605,7 +608,7 @@ func runInvite(args []string, stdout, stderr io.Writer, getenv func(string) stri
 		case "revoke":
 			return runInviteRevoke(args[1:], stdout, stderr, getenv)
 		case "help":
-			fmt.Fprintln(stdout, "Usage: monis-coordinator invite [create|list|revoke] [flags]")
+			fmt.Fprintln(stdout, "Usage: monis-server invite [create|list|revoke] [flags]")
 			return nil
 		default:
 			return fmt.Errorf("unknown invite subcommand %q (expected create, list, or revoke)", args[0])
@@ -811,7 +814,7 @@ func runAllowlist(args []string, stdout, stderr io.Writer, getenv func(string) s
 	case "remove", "rm":
 		return runAllowlistRemove(rest, stdout, stderr, getenv)
 	case "help":
-		fmt.Fprintln(stdout, "Usage: monis-coordinator allowlist [list|add|remove] [flags]")
+		fmt.Fprintln(stdout, "Usage: monis-server allowlist [list|add|remove] [flags]")
 		return nil
 	default:
 		return fmt.Errorf("unknown allowlist subcommand %q (expected list, add, or remove)", sub)

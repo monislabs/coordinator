@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Monis Coordinator — Idempotent Self-Host Installer (Linux & macOS)
+# Monis Server — Idempotent Self-Host Installer (Linux & macOS)
 # Usage:
 #   curl -fsSL https://monislabs.com/selfhost.sh | sudo bash
 #   curl -fsSL https://monislabs.com/selfhost.sh | sudo bash -s -- --host coord.example.com
@@ -148,12 +148,14 @@ prepare_source_dir() {
 build_binary() {
   local src_dir="$1"
   local out_bin="$2"
-  mkdir -p "$(dirname "${out_bin}")"
+  local out_dir
+  out_dir="$(dirname "${out_bin}")"
+  mkdir -p "${out_dir}"
   if has_go_125; then
-    log "Building monis-coordinator from source with $(go version)..."
-    (cd "${src_dir}" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${out_bin}" ./cmd/monis-coordinator)
+    log "Building monis-server from source with $(go version)..."
+    (cd "${src_dir}" && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${out_bin}" ./cmd/monis-server)
   elif command -v docker >/dev/null 2>&1; then
-    log "Building static monis-coordinator binary via golang:1.25-bookworm container..."
+    log "Building static monis-server binary via golang:1.25-bookworm container..."
     local goos goarch
     goos="$(uname -s | tr '[:upper:]' '[:lower:]')"
     goarch="$(uname -m)"
@@ -169,12 +171,13 @@ build_binary() {
       -w /src \
       golang:1.25-bookworm \
       env CGO_ENABLED=0 GOOS="${goos}" GOARCH="${goarch}" \
-      go build -trimpath -ldflags="-s -w" -o /out/monis-coordinator ./cmd/monis-coordinator
-    install -m 0755 "${TMP_WORK}/monis-coordinator" "${out_bin}"
+      go build -trimpath -ldflags="-s -w" -o /out/monis-server ./cmd/monis-server
+    install -m 0755 "${TMP_WORK}/monis-server" "${out_bin}"
   else
-    die "Go >= 1.25 or Docker is required to build monis-coordinator"
+    die "Go >= 1.25 or Docker is required to build monis-server"
   fi
   chmod 0755 "${out_bin}"
+  ln -sf "$(basename "${out_bin}")" "${out_dir}/monis-coordinator"
 }
 
 wait_for_healthz() {
@@ -221,7 +224,7 @@ fi
 case "${METHOD}" in
   systemd)
     SRC_DIR="$(prepare_source_dir)"
-    BIN_PATH="${BIN_DIR}/monis-coordinator"
+    BIN_PATH="${BIN_DIR}/monis-server"
     build_binary "${SRC_DIR}" "${BIN_PATH}"
 
     if ! id -u monis-coordinator >/dev/null 2>&1; then
@@ -324,13 +327,13 @@ EOF
     printf "Cloud Firewall Reminder:\n"
     printf "  Ensure inbound %s/tcp (WSS) and %s/udp (STUN) are open in your security group / firewall.\n" "${PORT}" "${STUN_PORT}"
     printf "Mint Additional Connection Codes Anytime:\n"
-    printf "  sudo docker exec monis-coordinator monis-coordinator invite --role host\n"
-    printf "  sudo docker exec monis-coordinator monis-coordinator invite --role client\n"
+    printf "  sudo docker exec monis-coordinator monis-server invite --role host\n"
+    printf "  sudo docker exec monis-coordinator monis-server invite --role client\n"
     ;;
 
   binary)
     SRC_DIR="$(prepare_source_dir)"
-    BIN_PATH="${BIN_DIR}/monis-coordinator"
+    BIN_PATH="${BIN_DIR}/monis-server"
     build_binary "${SRC_DIR}" "${BIN_PATH}"
     mkdir -p -m 0700 "${STATE_DIR}"
 

@@ -1387,6 +1387,13 @@ func (s *Server) relayLocked(p *peer, r *session, e protocol.Envelope) string {
 		if p != r.host {
 			return "unexpected_role"
 		}
+		if len(r.hello.PQKEMPayload) == 0 {
+			if len(e.PQKEMPayload) != 0 {
+				return "invalid_envelope"
+			}
+		} else if len(e.SenderPQCPublicKey) > 0 && len(e.PQKEMPayload) != protocol.MLKEM768CiphertextSize {
+			return "invalid_envelope"
+		}
 	case 3:
 		if p != r.client || !bytes.Equal(e.EphemeralPublicKey, r.hello.EphemeralPublicKey) ||
 			!bytes.Equal(e.PQKEMPayload, r.hello.PQKEMPayload) || e.DeviceName != r.hello.DeviceName {

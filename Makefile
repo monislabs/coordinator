@@ -1,4 +1,5 @@
-BINARY   := monis-coordinator
+BINARY   := monis-server
+ALIAS    := monis-coordinator
 BINDIR   := bin
 IMAGE    ?= ghcr.io/monislabs/coordinator:latest
 VERSION  ?= 1.0.0
@@ -11,7 +12,8 @@ all: vet test build
 
 build:
 	@mkdir -p $(BINDIR)
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINDIR)/$(BINARY) ./cmd/monis-coordinator
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINDIR)/$(BINARY) ./cmd/monis-server
+	ln -sf $(BINARY) $(BINDIR)/$(ALIAS)
 
 test:
 	go test -race -count=1 ./...
