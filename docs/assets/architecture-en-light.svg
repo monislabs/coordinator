@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 214" width="900" height="214" fill="none">
+  <defs>
+    <marker id="arr" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1.5 1.5L6.5 4L1.5 6.5" stroke="#1F2328" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </marker>
+    <marker id="arr-muted" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M1.5 1.5L6.5 4L1.5 6.5" stroke="#8C959F" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </marker>
+  </defs>
+
+  <path d="M110 88 V50 H270" stroke="#8C959F" stroke-width="1.15" stroke-dasharray="4 4" marker-start="url(#arr-muted)" marker-end="url(#arr-muted)"/>
+  <path d="M630 50 H790 V88" stroke="#8C959F" stroke-width="1.15" stroke-dasharray="4 4" marker-start="url(#arr-muted)" marker-end="url(#arr-muted)"/>
+  <text x="190" y="40" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="11" fill="#57606A">Signaling &amp; NAT discovery</text>
+  <text x="710" y="40" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="11" fill="#57606A">Signaling &amp; NAT discovery</text>
+
+  <rect x="276" y="10" width="348" height="78" rx="6" fill="none" stroke="#D0D7DE" stroke-width="1"/>
+  <text x="450" y="33" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600" fill="#1F2328">monis-server · Control Plane</text>
+  <text x="450" y="54" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#57606A">:8443/tcp  TLS 1.3 WebSocket · ML-DSA-65 + Ed25519</text>
+  <text x="450" y="72" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#57606A">:3478/udp  RFC 5389 STUN · zero media relay</text>
+
+  <rect x="12" y="94" width="196" height="90" rx="6" fill="none" stroke="#D0D7DE" stroke-width="1"/>
+  <text x="110" y="121" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="600" fill="#1F2328">Client</text>
+  <text x="110" y="143" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#57606A">iPhone · iPad · Mac</text>
+  <text x="110" y="163" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#57606A">Metal · Touch · PTY</text>
+
+  <rect x="692" y="94" width="196" height="90" rx="6" fill="none" stroke="#D0D7DE" stroke-width="1"/>
+  <text x="790" y="121" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="13.5" font-weight="600" fill="#1F2328">Target Mac</text>
+  <text x="790" y="143" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#57606A">ScreenCaptureKit · HEVC</text>
+  <text x="790" y="163" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="11.5" fill="#57606A">Input · PTY · Shared Files</text>
+
+  <line x1="218" y1="145" x2="682" y2="145" stroke="#1F2328" stroke-width="1.4" marker-start="url(#arr)" marker-end="url(#arr)"/>
+  <text x="450" y="133" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif" font-size="12" font-weight="600" fill="#1F2328">Direct Peer-to-Peer WebRTC (DTLS-SRTP / SCTP)</text>
+  <text x="450" y="167" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" fill="#57606A">X25519MLKEM768 + Paired Key · Screen, Audio, Input, Terminal, Files</text>
+</svg>

@@ -1,73 +1,50 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/server-hero-en-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/server-hero-en-light.svg">
-    <img alt="Monis Server" src="docs/assets/server-hero-en-light.svg" width="100%">
-  </picture>
-</p>
+<img src="docs/assets/app-icon.png" width="64" height="64" alt="Monis Server">
 
-<p align="center">
-  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
-</p>
+# Monis Server
 
-<p align="center">
-  <a href="https://github.com/monislabs/coordinator/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/License-Apache_2.0-2563EB.svg"></a>
-  <a href="go.mod"><img alt="Go 1.25+" src="https://img.shields.io/badge/Go-1.25+-00ADD8.svg"></a>
-  <a href="https://monislabs.com"><img alt="Website" src="https://img.shields.io/badge/Website-monislabs.com-0F172A.svg"></a>
-</p>
+Self-hosted peer-to-peer signaling and RFC 5389 STUN discovery server for **[Monis](https://monislabs.com)**.
 
-**Monis Server** (`monis-server`) is the official open-source signaling and STUN discovery server for **[Monis](https://monislabs.com)**—native remote Mac access from iPhone, iPad, and Mac.
-
-Monis works out of the box with the default connection service, so self-hosting is completely optional. Deploy **Monis Server** on your own Linux VPS or private network when you want device discovery and session handshakes hosted strictly on infrastructure you control. Compiled as a single static Go binary (`< 15 MB` memory footprint), it never relays or inspects your screen, audio, input, terminal sessions, clipboard, or files.
+[![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml) · **English** · [简体中文](README.zh-CN.md) · [SECURITY.md](SECURITY.md) · [monislabs.com](https://monislabs.com)
 
 ---
 
-## How It Works
+Monis works across networks out of the box with its default connection service, so self-hosting is optional. Deploy **Monis Server** (`monis-server`) on your own Linux VPS or private network when you want device admission and session handshakes hosted strictly on infrastructure you control.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/server-architecture-en-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/server-architecture-en-light.svg">
-    <img alt="Monis Server Architecture" src="docs/assets/server-architecture-en-light.svg" width="100%">
-  </picture>
-</p>
+Compiled as a single static Go binary (`< 15 MB` RSS), `monis-server` handles authenticated signaling and UDP NAT discovery only—it never relays, decrypts, or stores screen video, audio, input, PTY terminal streams, clipboard data, or files.
 
-- **Direct Peer-to-Peer Media:** Once NAT discovery completes, desktop video, system audio, keyboard/trackpad events, native PTY terminal streams, and file transfers travel directly between your devices over end-to-end encrypted WebRTC (`DTLS-SRTP` / `SCTP`).
-- **Closed Allowlist Admission:** Unrecognized devices cannot register on `/v1/ws`. Only devices admitted through a short-lived, single-use invitation code (or explicitly added by the administrator) are accepted.
-- **Post-Quantum Hybrid Authentication:** Device registration and signaling envelopes use dual **NIST FIPS 204 (`ML-DSA-65 + Ed25519`)** signatures, while peers establish session keys end-to-end with **NIST FIPS 203 (`X25519MLKEM768`)** and a `256-bit` paired secret.
-- **Bare-IP or Domain TLS with Zero Certificate Hassle:** Works immediately on a bare public IPv4/IPv6 server without buying a domain. `quickstart` generates a dedicated P-256 Root CA pinned inside your connection code—no manual trust profile installation on macOS or iOS. Public Let's Encrypt / ACME certificates are also supported.
+## Architecture
 
----
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-en-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-en-light.svg">
+  <img alt="Monis Server Architecture" src="docs/assets/architecture-en-light.svg" width="100%">
+</picture>
 
-## Quick Start in 3 Steps
+- **Direct Peer-to-Peer Data Plane:** Once NAT discovery completes, desktop video, system audio, keyboard/trackpad events, native PTY terminal streams, and file transfers flow directly between your devices over end-to-end encrypted WebRTC (`DTLS-SRTP` / `SCTP`).
+- **Closed Allowlist Admission:** Unrecognized devices cannot register on `/v1/ws`. Only devices admitted via a short-lived, single-use invitation code (or explicitly added by the administrator) are accepted.
+- **Post-Quantum Hybrid Cryptography:** Device registration and signaling envelopes use dual **NIST FIPS 204 (`ML-DSA-65 + Ed25519`)** signatures, while peers establish session keys end-to-end with **NIST FIPS 203 (`X25519MLKEM768`)** and a `256-bit` paired secret.
+- **Bare-IP or Domain TLS:** Works immediately on a bare public IPv4/IPv6 server without a domain name. `quickstart` generates a dedicated ECDSA P-256 Root CA pinned inside the connection code—no manual trust profile installation on macOS or iOS. Public Let's Encrypt / ACME certificates are also supported.
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/server-workflow-en-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/server-workflow-en-light.svg">
-    <img alt="3-Step Self-Hosting Workflow" src="docs/assets/server-workflow-en-light.svg" width="100%">
-  </picture>
-</p>
+## Quick Start
 
-### Requirements & Firewall Ports
+### Firewall Ports
 
-Any Linux server (`x86_64` or `arm64`, `512 MB+` RAM) or macOS host with a reachable public IPv4/IPv6 or private VPN/Tailscale IP. Open two inbound ports in your cloud firewall:
+Any Linux host (`x86_64` or `arm64`, `512 MB+` RAM) or macOS host with a reachable public IPv4/IPv6 or private VPN/Tailscale IP. Open two inbound ports:
 
 | Port | Protocol | Purpose |
 | :--- | :--- | :--- |
 | **`8443`** | **TCP** | TLS 1.2/1.3 WebSocket signaling (`/v1/ws`) and health check (`/healthz`) |
 | **`3478`** | **UDP** | Built-in RFC 5389 STUN responder for direct P2P NAT hole-punching |
 
-### Option 1: One-Line Automated Install (Recommended on Linux VPS)
+### Option 1: Automated Linux Install (Recommended)
 
-Builds `monis-server`, initializes TLS keys and `/var/lib/monis-coordinator/config.json`, enables the hardened `systemd` service (or Docker Compose fallback), verifies `/healthz`, and prints your ready-to-paste **Mac Connection Code**:
+Builds `monis-server`, initializes TLS keys and `/var/lib/monis-coordinator/config.json`, enables the hardened `systemd` unit (or Docker Compose fallback), verifies `/healthz`, and prints your ready-to-paste **Mac Connection Code**:
 
 ```bash
 curl -fsSL https://monislabs.com/selfhost.sh | sudo bash
 ```
 
-To bind a custom domain or custom ports:
+To bind a custom domain or non-default ports:
 
 ```bash
 curl -fsSL https://monislabs.com/selfhost.sh | sudo bash -s -- --host coord.example.com --port 8443 --stun-port 3478
@@ -75,21 +52,14 @@ curl -fsSL https://monislabs.com/selfhost.sh | sudo bash -s -- --host coord.exam
 
 ### Option 2: Docker Compose
 
-Runs as an unprivileged user (`65532:65532`) on a read-only root filesystem:
+Runs as unprivileged user `65532:65532` on a read-only root filesystem:
 
 ```bash
 git clone https://github.com/monislabs/coordinator.git monis-server
 cd monis-server
 
-# 1. Build the container image
 docker compose -f deploy/docker-compose.yml build
-
-# 2. Initialize PKI + config.json and print connection codes
-#    (Omit --host to auto-detect public IPv4, or specify your IP / domain)
-docker compose -f deploy/docker-compose.yml run --rm coordinator \
-  quickstart --host YOUR_SERVER_IP
-
-# 3. Start in the background and verify health
+docker compose -f deploy/docker-compose.yml run --rm coordinator quickstart --host YOUR_SERVER_IP
 docker compose -f deploy/docker-compose.yml up -d
 curl -fsSk https://127.0.0.1:8443/healthz
 ```
@@ -105,38 +75,32 @@ make build
 ./bin/monis-server serve --state-dir /var/lib/monis-coordinator
 ```
 
----
-
 ## Connecting Your Devices
 
-1. **Connect Your Mac:**
-   - Copy the single-line **`[Mac Connection Code]`** (`{"version":1,"kind":"mac_server_invitation",...}`) printed in your terminal.
-   - Open **Monis on Mac -> Settings -> Connection Service -> Self-Hosted**, paste the code, and click **Connect**.
+1. **Enroll Your Mac:** Copy the single-line `[Mac Connection Code]` (`{"version":1,"kind":"mac_server_invitation",...}`) printed by the installer, open **Monis on Mac -> Settings -> Connection Service -> Self-Hosted**, paste the code, and click **Connect**.
 2. **Pair Your iPhone or iPad:**
-   - **Recommended (Scan Pairing Code):** Click **Add Device** in Monis on your Mac and scan the circular Nebula Code from **Monis on iPhone or iPad**. Your enrolled Mac automatically authorizes the client on your self-hosted server during pairing—no second server command required.
-   - **Optional (Separate Client Enrollment):** To admit an iPhone or iPad independently beforehand, paste **`[iPhone / iPad Connection Code]`** (`client_server_invitation`) in **Monis on iPhone/iPad -> Settings -> Connection Service -> Self-Hosted**.
+   - **Scan Pairing Code (Recommended):** Click **Add Device** in Monis on your Mac and scan the pairing code from **Monis on iPhone or iPad**. Your enrolled Mac authorizes the client on your self-hosted server during pairing—no second server command needed.
+   - **Separate Client Enrollment (Optional):** To enroll a mobile device independently beforehand, paste `[iPhone / iPad Connection Code]` (`client_server_invitation`) in **Monis on iPhone/iPad -> Settings -> Connection Service -> Self-Hosted**.
 
-> **Invitation Lifetime:** Connection codes are single-use and expire after **9 minutes 50 seconds** (`--ttl 590s`, max `10m`). Issue a fresh code anytime with `monis-server invite`.
+> Connection codes are single-use and expire after **9 minutes 50 seconds** (`--ttl 590s`, max `10m`). Mint a fresh code anytime with `monis-server invite`.
 
----
+## CLI Reference
 
-## Administration & CLI Reference
+*(Both `monis-server` and `monis-coordinator` binary names are installed. With Docker Compose, prefix commands with `sudo docker exec monis-coordinator`.)*
 
-*(Note: Both `monis-server` and `monis-coordinator` binary aliases are installed for backward compatibility. With Docker Compose, prefix commands with `sudo docker exec monis-coordinator`.)*
-
-| Task | Command |
+| Operation | Command |
 | :--- | :--- |
-| Mint a new Mac host connection code | `sudo monis-server invite --role host` |
-| Mint a new iPhone / iPad connection code | `sudo monis-server invite --role client` |
+| Issue a Mac host connection code | `sudo monis-server invite --role host` |
+| Issue an iPhone / iPad connection code | `sudo monis-server invite --role client` |
 | List or revoke active invitations | `sudo monis-server invite list`<br>`sudo monis-server invite revoke --invitation-id <id>` |
 | List admitted devices | `sudo monis-server allowlist list` |
 | Revoke a device immediately (hot-reload, zero restart) | `sudo monis-server allowlist remove --device-id <64-hex-id>` |
 | Validate config, permissions & TLS SAN chain offline | `sudo monis-server validate --state-dir /var/lib/monis-coordinator` |
 | Export secret-free public service profile JSON | `sudo monis-server export-profile --state-dir /var/lib/monis-coordinator --print-digest` |
 
-### Using Let's Encrypt / Public Domain Certificates
+### Let's Encrypt / Public ACME Certificates
 
-Supply `--tls-cert` and `--tls-key` during `quickstart` and `serve`. Renewed certificates on disk are reloaded automatically without restarting the service:
+Pass `--tls-cert` and `--tls-key` during `quickstart` and `serve`. Renewed certificates on disk are reloaded automatically without restarting the service:
 
 ```bash
 sudo monis-server quickstart \
@@ -146,9 +110,7 @@ sudo monis-server quickstart \
   --tls-key /etc/letsencrypt/live/coord.example.com/privkey.pem
 ```
 
----
-
-## Security Architecture Summary
+## Security Summary
 
 | Layer | Mechanism | Guarantee |
 | :--- | :--- | :--- |
@@ -158,11 +120,9 @@ sudo monis-server quickstart \
 | **Transport TLS** | TLS 1.2/1.3 with pinned ECDSA P-256 CA (`pinned_ca_der`) or public ACME CA | Strict origin and SAN verification on bare IPs and domains |
 | **Server Persistence** | `0600` atomic writes + exclusive `flock` + hashed `SHA-256` invitation verifiers | Raw invitation secrets are never stored in `config.json` |
 
-For full cryptographic details and vulnerability reporting, see **[SECURITY.md](SECURITY.md)**.
+See **[SECURITY.md](SECURITY.md)** for full protocol details and vulnerability disclosure.
 
----
-
-## Repository Structure
+## Repository Layout
 
 ```text
 .
@@ -178,12 +138,9 @@ For full cryptographic details and vulnerability reporting, see **[SECURITY.md](
 │   ├── server/              # TLS 1.2/1.3 WebSocket signaling server (/v1/ws, /healthz) & rate limiters
 │   └── stun/                # Zero-dependency RFC 5389 UDP STUN responder (:3478/udp)
 ├── deploy/                  # Hardened Docker Compose & systemd unit
-└── scripts/install.sh       # Idempotent 1-line Linux/macOS installer
+└── scripts/install.sh       # Idempotent Linux/macOS installer
 ```
 
-## Links & License
+## License
 
-- **Monis Website:** [monislabs.com](https://monislabs.com)
-- **App Feedback & Releases:** [github.com/monislabs/monis](https://github.com/monislabs/monis)
-- **Security Policy:** [SECURITY.md](SECURITY.md) (`security@monislabs.com`)
-- **License:** [Apache License 2.0](LICENSE) — Copyright 2026 Monis Labs LLC.
+[Apache License 2.0](LICENSE) — Copyright 2026 Monis Labs LLC.
