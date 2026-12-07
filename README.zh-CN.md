@@ -31,10 +31,8 @@ Monis 默认内置跨网连接服务，无需额外部署即可使用。若你�
 
 任意具备可达地址（公网 IPv4 / IPv6，或内网 / Tailscale IP）的 Linux 主机（`x86_64` 或 `arm64`，`512 MB+` 内存）或 macOS 主机，放行以下两个入站端口：
 
-| 端口 | 协议 | 用途 |
-| :--- | :--- | :--- |
-| **`8443`** | **TCP** | TLS 1.2/1.3 WebSocket 信令握手（`/v1/ws`）与健康检查（`/healthz`） |
-| **`3478`** | **UDP** | 内置零依赖 RFC 5389 STUN 响应器，用于 P2P NAT 打洞寻址 |
+- **`8443 / TCP`** — TLS 1.2/1.3 WebSocket 信令握手（`/v1/ws`）与健康检查（`/healthz`）
+- **`3478 / UDP`** — 内置零依赖 RFC 5389 STUN 响应器，用于 P2P NAT 打洞寻址
 
 ### 方式一：Linux 一行命令安装（推荐）
 
@@ -88,15 +86,27 @@ make build
 
 *（安装程序同时安装 `monis-server` 与兼容别名 `monis-coordinator`；Docker Compose 部署时在命令前加 `sudo docker exec monis-coordinator`。）*
 
-| 操作 | 命令 |
-| :--- | :--- |
-| 签发新的 Mac 连接码 | `sudo monis-server invite --role host` |
-| 签发新的 iPhone / iPad 连接码 | `sudo monis-server invite --role client` |
-| 查看或吊销未使用的连接码 | `sudo monis-server invite list`<br>`sudo monis-server invite revoke --invitation-id <id>` |
-| 查看白名单中的已准入设备 | `sudo monis-server allowlist list` |
-| 立即移除设备并断开会话（热加载，免重启） | `sudo monis-server allowlist remove --device-id <64位hex设备ID>` |
-| 离线校验配置权限与 TLS 证书链 | `sudo monis-server validate --state-dir /var/lib/monis-coordinator` |
-| 导出不含私钥的公开服务描述 JSON | `sudo monis-server export-profile --state-dir /var/lib/monis-coordinator --print-digest` |
+```bash
+# 签发新的 Mac 连接码
+sudo monis-server invite --role host
+
+# 签发新的 iPhone / iPad 连接码
+sudo monis-server invite --role client
+
+# 查看或吊销未使用的连接码
+sudo monis-server invite list
+sudo monis-server invite revoke --invitation-id <id>
+
+# 查看白名单中的已准入设备，或立即移除设备并断开会话（热加载，免重启）
+sudo monis-server allowlist list
+sudo monis-server allowlist remove --device-id <64位hex设备ID>
+
+# 离线校验配置权限与 TLS 证书链
+sudo monis-server validate --state-dir /var/lib/monis-coordinator
+
+# 导出不含私钥的公开服务描述 JSON
+sudo monis-server export-profile --state-dir /var/lib/monis-coordinator --print-digest
+```
 
 ### 使用 Let's Encrypt / ACME 公共证书
 
@@ -112,13 +122,11 @@ sudo monis-server quickstart \
 
 ## 安全边界速览
 
-| 层级 | 机制 | 安全保障 |
-| :--- | :--- | :--- |
-| **端到端密钥协商** | `X25519MLKEM768`（NIST FIPS 203）+ `256 位` 配对密钥（`HKDF-SHA256`） | 抵御“先截获密文、日后量子解密”风险 |
-| **设备身份与信令** | `ML-DSA-65`（NIST FIPS 204）+ `Ed25519` 双重签名 | 防篡改准入与 SDP/ICE 路由校验，自动固化公钥防降级 |
-| **音画与控制通道** | 直连 WebRTC `DTLS-SRTP` / `SCTP`（SDP 指纹经 `HMAC-SHA256(sessionKey)` 认证） | 端到端加密，即使信令节点失陷也无法中间人劫持媒体流 |
-| **传输层 TLS** | TLS 1.2/1.3 配合内嵌 P-256 根证书锚定（`pinned_ca_der`）或公共 CA | 裸公网 IP 与域名均执行严格证书链与 SAN 校验 |
-| **服务端持久化** | `0600` 原子替换 + `flock` 排他锁 + 单向 `SHA-256` 邀请校验值 | `config.json` 不存储明文邀请密钥 |
+- **端到端密钥协商** — `X25519MLKEM768`（NIST FIPS 203）+ `256 位` 配对密钥（`HKDF-SHA256`），抵御“先截获密文、日后量子解密”风险。
+- **设备身份与信令** — `ML-DSA-65`（NIST FIPS 204）+ `Ed25519` 双重签名，实现防篡改准入与 SDP/ICE 路由校验，自动固化公钥防降级。
+- **音画与控制通道** — 直连 WebRTC `DTLS-SRTP` / `SCTP`（SDP 指纹经 `HMAC-SHA256(sessionKey)` 认证）；端到端加密确保即使信令节点失陷也无法中间人劫持媒体流。
+- **传输层 TLS** — TLS 1.2/1.3 配合内嵌 P-256 根证书锚定（`pinned_ca_der`）或公共 CA，裸公网 IP 与域名均执行严格证书链与 SAN 校验。
+- **服务端持久化** — `0600` 原子替换 + `flock` 排他锁 + 单向 `SHA-256` 邀请校验值，`config.json` 不存储明文邀请密钥。
 
 完整密码学设计与漏洞上报流程见 **[SECURITY.md](SECURITY.md)**。
 

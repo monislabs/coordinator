@@ -31,10 +31,8 @@ Compiled as a single static Go binary (`< 15 MB` RSS), `monis-server` handles au
 
 Any Linux host (`x86_64` or `arm64`, `512 MB+` RAM) or macOS host with a reachable public IPv4/IPv6 or private VPN/Tailscale IP. Open two inbound ports:
 
-| Port | Protocol | Purpose |
-| :--- | :--- | :--- |
-| **`8443`** | **TCP** | TLS 1.2/1.3 WebSocket signaling (`/v1/ws`) and health check (`/healthz`) |
-| **`3478`** | **UDP** | Built-in RFC 5389 STUN responder for direct P2P NAT hole-punching |
+- **`8443 / TCP`** — TLS 1.2/1.3 WebSocket signaling (`/v1/ws`) and health check (`/healthz`)
+- **`3478 / UDP`** — Built-in RFC 5389 STUN responder for direct P2P NAT hole-punching
 
 ### Option 1: Automated Linux Install (Recommended)
 
@@ -88,15 +86,27 @@ make build
 
 *(Both `monis-server` and `monis-coordinator` binary names are installed. With Docker Compose, prefix commands with `sudo docker exec monis-coordinator`.)*
 
-| Operation | Command |
-| :--- | :--- |
-| Issue a Mac host connection code | `sudo monis-server invite --role host` |
-| Issue an iPhone / iPad connection code | `sudo monis-server invite --role client` |
-| List or revoke active invitations | `sudo monis-server invite list`<br>`sudo monis-server invite revoke --invitation-id <id>` |
-| List admitted devices | `sudo monis-server allowlist list` |
-| Revoke a device immediately (hot-reload, zero restart) | `sudo monis-server allowlist remove --device-id <64-hex-id>` |
-| Validate config, permissions & TLS SAN chain offline | `sudo monis-server validate --state-dir /var/lib/monis-coordinator` |
-| Export secret-free public service profile JSON | `sudo monis-server export-profile --state-dir /var/lib/monis-coordinator --print-digest` |
+```bash
+# Issue a Mac host connection code
+sudo monis-server invite --role host
+
+# Issue an iPhone / iPad connection code
+sudo monis-server invite --role client
+
+# List or revoke active invitations
+sudo monis-server invite list
+sudo monis-server invite revoke --invitation-id <id>
+
+# List admitted devices or revoke a device immediately (hot-reload, zero restart)
+sudo monis-server allowlist list
+sudo monis-server allowlist remove --device-id <64-hex-id>
+
+# Validate config, permissions & TLS SAN chain offline
+sudo monis-server validate --state-dir /var/lib/monis-coordinator
+
+# Export secret-free public service profile JSON
+sudo monis-server export-profile --state-dir /var/lib/monis-coordinator --print-digest
+```
 
 ### Let's Encrypt / Public ACME Certificates
 
@@ -112,13 +122,11 @@ sudo monis-server quickstart \
 
 ## Security Summary
 
-| Layer | Mechanism | Guarantee |
-| :--- | :--- | :--- |
-| **Peer Key Establishment** | `X25519MLKEM768` (NIST FIPS 203) + `256-bit` Paired Key (`HKDF-SHA256`) | Harvest-now-decrypt-later resistance for session and paired keys |
-| **Identity & Signaling** | `ML-DSA-65` (NIST FIPS 204) + `Ed25519` dual signatures | Tamper-evident admission and SDP/ICE routing with downgrade pinning |
-| **Media & Control Plane** | Direct WebRTC `DTLS-SRTP` / `SCTP` (`a=fingerprint:sha-256` authenticated via `HMAC-SHA256(sessionKey)`) | End-to-end encrypted media; even a compromised coordinator cannot MITM |
-| **Transport TLS** | TLS 1.2/1.3 with pinned ECDSA P-256 CA (`pinned_ca_der`) or public ACME CA | Strict origin and SAN verification on bare IPs and domains |
-| **Server Persistence** | `0600` atomic writes + exclusive `flock` + hashed `SHA-256` invitation verifiers | Raw invitation secrets are never stored in `config.json` |
+- **Peer Key Establishment** — `X25519MLKEM768` (NIST FIPS 203) + `256-bit` Paired Key (`HKDF-SHA256`), providing harvest-now-decrypt-later resistance for session and paired keys.
+- **Identity & Signaling** — `ML-DSA-65` (NIST FIPS 204) + `Ed25519` dual signatures for tamper-evident admission and SDP/ICE routing with downgrade pinning.
+- **Media & Control Plane** — Direct WebRTC `DTLS-SRTP` / `SCTP` (`a=fingerprint:sha-256` authenticated via `HMAC-SHA256(sessionKey)`); end-to-end encrypted media ensures even a compromised coordinator cannot MITM.
+- **Transport TLS** — TLS 1.2/1.3 with pinned ECDSA P-256 CA (`pinned_ca_der`) or public ACME CA for strict origin and SAN verification on bare IPs and domains.
+- **Server Persistence** — `0600` atomic writes + exclusive `flock` + hashed `SHA-256` invitation verifiers so raw invitation secrets are never stored in `config.json`.
 
 See **[SECURITY.md](SECURITY.md)** for full protocol details and vulnerability disclosure.
 
