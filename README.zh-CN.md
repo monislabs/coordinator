@@ -2,9 +2,9 @@
 
 # Monis Server
 
-**[Monis](https://monislabs.com/zh-hans/)** 官方开源的点对点信令与 RFC 5389 STUN 寻址服务端。
+**[Monis Remote](https://github.com/monislabs/monis-remote/blob/main/README.zh-CN.md)** 官方开源的点对点信令与 RFC 5389 STUN 寻址服务端 —— 由 **[Monis Labs](https://github.com/monislabs)** 维护。
 
-[![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml) · [English](README.md) · **简体中文** · [SECURITY.md](SECURITY.md) · [monislabs.com](https://monislabs.com/zh-hans/)
+[![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml) · [English](README.md) · **简体中文** · [Monis Remote](https://github.com/monislabs/monis-remote/blob/main/README.zh-CN.md) · [SECURITY.md](SECURITY.md) · [monislabs.com](https://monislabs.com/zh-hans/) · [X (@monislabs)](https://x.com/monislabs)
 
 ---
 
@@ -143,4 +143,4 @@ sudo monis-server quickstart \
 
 ## 开源协议
 
-[Apache License 2.0](LICENSE) — Copyright 2026 Monis Labs LLC.
+[Apache License 2.0](LICENSE) — [Monis Remote](https://github.com/monislabs/monis-remote/blob/main/README.zh-CN.md) 开源基础设施组件 · 由 [Monis Labs](https://github.com/monislabs)（[@monislabs](https://x.com/monislabs)）维护 · © 2026 Monis Labs LLC · Albuquerque, NM.

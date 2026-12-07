@@ -2,9 +2,9 @@
 
 # Monis Server
 
-Self-hosted peer-to-peer signaling and RFC 5389 STUN discovery server for **[Monis](https://monislabs.com)**.
+Self-hosted peer-to-peer signaling and RFC 5389 STUN discovery server for **[Monis Remote](https://github.com/monislabs/monis-remote)** — maintained by **[Monis Labs](https://github.com/monislabs)**.
 
-[![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml) · **English** · [简体中文](README.zh-CN.md) · [SECURITY.md](SECURITY.md) · [monislabs.com](https://monislabs.com)
+[![CI](https://github.com/monislabs/coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/monislabs/coordinator/actions/workflows/ci.yml) · **English** · [简体中文](README.zh-CN.md) · [Monis Remote](https://github.com/monislabs/monis-remote) · [SECURITY.md](SECURITY.md) · [monislabs.com](https://monislabs.com) · [X (@monislabs)](https://x.com/monislabs)
 
 ---
 
@@ -143,4 +143,4 @@ See **[SECURITY.md](SECURITY.md)** for full protocol details and vulnerability d
 
 ## License
 
-[Apache License 2.0](LICENSE) — Copyright 2026 Monis Labs LLC.
+[Apache License 2.0](LICENSE) — Open-source infrastructure for [Monis Remote](https://github.com/monislabs/monis-remote) · Maintained by [Monis Labs](https://github.com/monislabs) ([@monislabs](https://x.com/monislabs)) · © 2026 Monis Labs LLC · Albuquerque, NM.
